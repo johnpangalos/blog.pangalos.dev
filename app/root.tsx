@@ -13,6 +13,7 @@ import {
 } from "react-router";
 import type { Route } from "./+types/root";
 import ThemeToggle from "./components/ThemeToggle";
+import { SITE_TITLE } from "./lib/site";
 import "./styles/global.css";
 
 export const links: Route.LinksFunction = () => [
@@ -42,6 +43,14 @@ function getThemeCookie(request: Request): string {
 
 export function loader({ request }: Route.LoaderArgs) {
   return { theme: getThemeCookie(request) };
+}
+
+export function meta({ error }: Route.MetaArgs) {
+  if (isRouteErrorResponse(error) && error.status === 404) {
+    return [{ title: `Page not found - ${SITE_TITLE}` }];
+  }
+  if (error) return [{ title: `Error - ${SITE_TITLE}` }];
+  return [{ title: SITE_TITLE }];
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {

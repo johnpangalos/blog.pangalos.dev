@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { loader } from "./root";
+import { loader, meta } from "./root";
+
+function metaFor(error?: unknown) {
+  return meta({ error } as unknown as Parameters<typeof meta>[0]);
+}
+
+// Shaped like the route error React Router passes to ErrorBoundary.
+function routeError(status: number) {
+  return { status, statusText: "", internal: true, data: null };
+}
+
+describe("root meta", () => {
+  it("titles an unknown URL or post as not found", () => {
+    expect(metaFor(routeError(404))).toEqual([
+      { title: "Page not found - some.blog.or.whatever" },
+    ]);
+  });
+
+  it("titles any other error as an error", () => {
+    expect(metaFor(routeError(500))).toEqual([
+      { title: "Error - some.blog.or.whatever" },
+    ]);
+    expect(metaFor(new Error("boom"))).toEqual([
+      { title: "Error - some.blog.or.whatever" },
+    ]);
+  });
+
+  it("keeps the site title when nothing failed", () => {
+    expect(metaFor()).toEqual([{ title: "some.blog.or.whatever" }]);
+  });
+});
 
 function themeFor(cookie?: string) {
   const headers = new Headers();

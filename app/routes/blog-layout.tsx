@@ -16,14 +16,23 @@ export async function loader({ request, url }: Route.LoaderArgs) {
   return {
     slug: post.slug,
     title: post.title,
+    description: post.description,
     date: post.date,
     draft: post.draft,
   };
 }
 
-export function meta({ loaderData }: Route.MetaArgs) {
-  if (!loaderData) return [{ title: SITE_TITLE }];
-  return [{ title: `${loaderData.title} - ${SITE_TITLE}` }];
+// On a 404 there is no loaderData, so this returns nothing and the root meta
+// supplies the error title.
+export function meta({ loaderData }: Route.MetaArgs): Route.MetaDescriptors {
+  if (!loaderData) return [];
+  const tags: Route.MetaDescriptors = [
+    { title: `${loaderData.title} - ${SITE_TITLE}` },
+  ];
+  if (loaderData.description) {
+    tags.push({ name: "description", content: loaderData.description });
+  }
+  return tags;
 }
 
 export default function BlogLayout({ loaderData }: Route.ComponentProps) {

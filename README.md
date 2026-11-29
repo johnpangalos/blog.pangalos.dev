@@ -26,6 +26,12 @@ The preview environment is chosen when you build, not when you deploy.
 pnpm run deploy   # build, then wrangler deploy
 ```
 
+To deploy the preview environment, set `CLOUDFLARE_ENV` for the build, since the environment is chosen at build time. The preview Worker is reachable only on its workers.dev URL because `env.preview` in `wrangler.jsonc` sets `"routes": []`; without that it would inherit the production custom domain and take it over:
+
+```bash
+CLOUDFLARE_ENV=preview pnpm run deploy
+```
+
 Use `pnpm run deploy`: pnpm's built-in `pnpm deploy` command would shadow the script.
 
 Secrets are set once per Worker with wrangler:

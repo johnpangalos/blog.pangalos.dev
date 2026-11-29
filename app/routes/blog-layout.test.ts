@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installSessionKV, signedInCookie } from "../test/fixtures";
-import { loader } from "./blog-layout";
+import { loader, meta } from "./blog-layout";
 
 const { posts } = vi.hoisted(() => ({
   posts: new Map([
@@ -9,6 +9,7 @@ const { posts } = vi.hoisted(() => ({
       {
         slug: "the-making-of",
         title: "the.making.of",
+        description: "A look at the making of the blog.",
         date: "May 1, 2025",
         draft: false,
       },
@@ -18,8 +19,29 @@ const { posts } = vi.hoisted(() => ({
       {
         slug: "obligatory-ai-post",
         title: "obligatory.ai.post",
+        description: "Draft description.",
         date: "April 2, 2026",
         draft: true,
+      },
+    ],
+    [
+      "quoted-post",
+      {
+        slug: "quoted-post",
+        title: "quoted.post",
+        description: 'Say "hi" <b>&amp;</b>',
+        date: "June 3, 2025",
+        draft: false,
+      },
+    ],
+    [
+      "blank-description",
+      {
+        slug: "blank-description",
+        title: "blank.description",
+        description: "",
+        date: "June 4, 2025",
+        draft: false,
       },
     ],
   ]),
@@ -48,6 +70,7 @@ describe("blog layout loader", () => {
     await expect(load("/blog/the-making-of")).resolves.toEqual({
       slug: "the-making-of",
       title: "the.making.of",
+      description: "A look at the making of the blog.",
       date: "May 1, 2025",
       draft: false,
     });
@@ -85,5 +108,47 @@ describe("blog layout loader", () => {
     await expect(
       load("/blog/obligatory-ai-post/", cookie),
     ).resolves.toMatchObject({ slug: "obligatory-ai-post", draft: true });
+  });
+});
+
+function metaFor(loaderData: unknown) {
+  return meta({ loaderData } as unknown as Parameters<typeof meta>[0]);
+}
+
+describe("blog layout meta", () => {
+  it("sets the post title and its description", async () => {
+    const loaderData = await load("/blog/the-making-of");
+    expect(metaFor(loaderData)).toEqual([
+      { title: "the.making.of - some.blog.or.whatever" },
+      { name: "description", content: "A look at the making of the blog." },
+    ]);
+  });
+
+  it("passes a description with quotes, tags and ampersands through as-is", async () => {
+    const loaderData = await load("/blog/quoted-post");
+    expect(metaFor(loaderData)).toContainEqual({
+      name: "description",
+      content: 'Say "hi" <b>&amp;</b>',
+    });
+  });
+
+  it("omits the description tag when the description is empty", async () => {
+    const loaderData = await load("/blog/blank-description");
+    expect(metaFor(loaderData)).toEqual([
+      { title: "blank.description - some.blog.or.whatever" },
+    ]);
+  });
+
+  it("sets a description for a draft the admin is viewing", async () => {
+    const cookie = await signedInCookie();
+    const loaderData = await load("/blog/obligatory-ai-post", cookie);
+    expect(metaFor(loaderData)).toContainEqual({
+      name: "description",
+      content: "Draft description.",
+    });
+  });
+
+  it("emits no tags when there is no post, so the root error title shows", () => {
+    expect(metaFor(undefined)).toEqual([]);
   });
 });

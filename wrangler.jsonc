@@ -24,6 +24,7 @@
   ],
   "env": {
     "preview": {
+      "routes": [],
       "vars": {
         "ENVIRONMENT": "preview",
       },

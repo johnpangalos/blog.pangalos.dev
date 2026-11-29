@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createKVFake, installSessionKV } from "../../test/fixtures";
-import { action } from "./passkey";
+import { action, loader } from "./passkey";
 
 const sessionKV = installSessionKV();
 const authKV = createKVFake();
@@ -55,6 +55,15 @@ describe("passkey endpoint error paths", () => {
       status: 404,
       json: { error: { code: "NOT_FOUND", message: "No passkey registered" } },
     });
+  });
+
+  it("returns 405 with Allow: POST for a GET", async () => {
+    const thrown = await loader().catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(Response);
+    const response = thrown as Response;
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
   });
 
   it("returns 422 when verify runs without a prior challenge", async () => {

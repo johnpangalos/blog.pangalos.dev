@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { installSessionKV, signedInCookie } from "../../test/fixtures";
-import { action } from "./logout";
+import { action, loader } from "./logout";
 
 const sessionKV = installSessionKV();
 
@@ -30,5 +30,23 @@ describe("logout action", () => {
       "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
     );
     expect(sessionKV.store.size).toBe(0);
+  });
+});
+
+describe("logout loader", () => {
+  it("returns 405 with Allow: POST and never reads the session", async () => {
+    const thrown = await loader().catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(Response);
+    const response = thrown as Response;
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
+  });
+
+  it("leaves a signed-in session in place", async () => {
+    await signedInCookie();
+    await loader().catch(() => undefined);
+
+    expect(sessionKV.store.size).toBe(1);
   });
 });

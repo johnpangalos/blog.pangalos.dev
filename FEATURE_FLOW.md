@@ -15,7 +15,11 @@ MDX posts in app/content/blog; passkey-protected admin that commits posts to Git
   runs `pnpm lint` and `pnpm test`.
 - Targeted: `pnpm vitest run <file>`
 - Run it: `pnpm dev` (Vite + workerd, KV bindings simulated locally), then load
-  http://localhost:5173/ and /blog/<slug>.
+  http://localhost:5173/ and /blog/<slug>. Production build: `pnpm build` then
+  `pnpm vite preview --port 4173`.
+- In the Claude sandbox, `node` is a pnpm shim that tries to download the `.nvmrc` version and
+  fails: prefix commands with `export PATH=/opt/homebrew/bin:$PATH;`. `vite preview` and
+  `pnpm dev` must run outside the sandbox (wrangler's dev registry is write-blocked).
 
 ## Conventions
 
@@ -44,3 +48,8 @@ MDX posts in app/content/blog; passkey-protected admin that commits posts to Git
 - The admin editor only fails in the production build (`pnpm build` + `vite preview`); the
   tests mock it.
 - Reviewers never run `pnpm run deploy` or `wrangler deploy`.
+- wrangler `env.*` blocks inherit top-level `routes`: check any env change with
+  `unstable_readConfig({ config: "wrangler.jsonc", env })` so a preview never takes the
+  production custom domain.
+- Session changes: a cookie whose id fails validation must start a fresh session on commit,
+  not reuse the dead id (test commit, not just read).

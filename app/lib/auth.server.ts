@@ -24,14 +24,15 @@ type SessionData = {
 };
 
 function randomSessionId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // Session ids come from the cookie, which is unsigned when SESSION_SECRET is
 // unset, so anything else must never reach KV (a long key throws a 500).
+// Ids in the old 16-hex format fail this check and read as signed out.
 function isValidSessionId(id: string): boolean {
-  return /^[0-9a-f]{16}$/.test(id);
+  return /^[0-9a-f]{32}$/.test(id);
 }
 
 function kvExpiration(expires?: Date): KVNamespacePutOptions {
@@ -86,8 +87,13 @@ function getSessionStorage(): SessionStorage {
   return sessionStorage;
 }
 
-export function getSession(request: Request) {
-  return getSessionStorage().getSession(request.headers.get("Cookie"));
+// React Router keeps a cookie's id even when readData rejects it, so an invalid
+// id would be committed back unchanged and never replaced. Start fresh instead.
+export async function getSession(request: Request) {
+  const storage = getSessionStorage();
+  const session = await storage.getSession(request.headers.get("Cookie"));
+  if (isValidSessionId(session.id)) return session;
+  return storage.getSession(null);
 }
 
 export function commitSession(session: Awaited<ReturnType<typeof getSession>>) {

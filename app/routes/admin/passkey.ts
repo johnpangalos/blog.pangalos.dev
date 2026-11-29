@@ -30,6 +30,11 @@ const bodySchema = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("registerVerify"), credential: z.any() }),
 ]);
 
+// Only POST runs the ceremony. A GET must not touch the session.
+export async function loader() {
+  throw new Response(null, { status: 405, headers: { Allow: "POST" } });
+}
+
 const STATUS: Record<PasskeyErrorCode, number> = {
   BAD_REQUEST: 400,
   FORBIDDEN: 403,

@@ -10,7 +10,8 @@ export default function ThemeToggle({ initialTheme }: Props) {
 
   const toggle = () => {
     const isDark = document.documentElement.classList.contains("dark");
-    const newTheme = isDark ? "light" : "dark";
+    let newTheme = "dark";
+    if (isDark) newTheme = "light";
 
     document.cookie = `theme=${newTheme};path=/;max-age=${60 * 60 * 24 * 30}`;
 

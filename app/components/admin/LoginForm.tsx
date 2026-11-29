@@ -105,6 +105,9 @@ export default function LoginForm() {
     }
   };
 
+  let submitLabel = "Continue with Passkey";
+  if (submitting) submitLabel = "Working...";
+
   return (
     <>
       <form onSubmit={handleSubmit}>
@@ -117,7 +120,7 @@ export default function LoginForm() {
           isDisabled={submitting}
           className="w-full rounded bg-fuchsia-700 px-4 py-2 font-medium text-white hover:bg-fuchsia-800 disabled:opacity-50 dark:bg-fuchsia-600 dark:hover:bg-fuchsia-700"
         >
-          {submitting ? "Working..." : "Continue with Passkey"}
+          {submitLabel}
         </Button>
       </form>
 

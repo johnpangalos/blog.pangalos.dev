@@ -3,14 +3,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
+    include: ["app/**/*.test.{ts,tsx}", "plugins/**/*.test.ts"],
+    setupFiles: ["./app/test/setup.ts"],
     alias: {
       "cloudflare:workers": new URL(
-        "./src/test/__mocks__/cloudflare-workers.ts",
-        import.meta.url,
-      ).pathname,
-      "astro:actions": new URL(
-        "./src/test/__mocks__/astro-actions.ts",
+        "./app/test/__mocks__/cloudflare-workers.ts",
         import.meta.url,
       ).pathname,
     },

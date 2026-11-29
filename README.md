@@ -1,40 +1,49 @@
-# create-svelte
+# blog.pangalos.dev
 
-Everything you need to build a Svelte project, powered by [`create-svelte`](https://github.com/sveltejs/kit/tree/master/packages/create-svelte).
+Personal blog built with React Router 8 (framework mode) and deployed to Cloudflare Workers.
 
-## Creating a project
+Posts are MDX files in `app/content/blog`. A file is published unless its frontmatter has `draft: true`. Published posts become route modules at build time, and drafts are rendered on the server for the admin only. Routes are discovered from that folder in `app/routes.ts`, so restart `pnpm dev` after adding, renaming, or changing a post's `draft:` flag. A post with invalid frontmatter fails `pnpm build` and `pnpm dev`.
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```bash
-# create a new project in the current directory
-npm init svelte@next
-
-# create a new project in my-app
-npm init svelte@next my-app
-```
-
-> Note: the `@next` is temporary
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Develop
 
 ```bash
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+pnpm install
+pnpm dev        # http://localhost:5173
 ```
 
-## Building
-
-To create a production version of your app:
+## Build
 
 ```bash
-npm run build
+pnpm build                          # production build (top-level wrangler config)
+CLOUDFLARE_ENV=preview pnpm build   # preview build, selects env.preview bindings
 ```
 
-You can preview the production build with `npm run preview`.
+The preview environment is chosen when you build, not when you deploy.
 
-> To deploy your app, you may need to install an [adapter](https://kit.svelte.dev/docs/adapters) for your target environment.
+## Deploy
+
+```bash
+pnpm run deploy   # build, then wrangler deploy
+```
+
+Use `pnpm run deploy`: pnpm's built-in `pnpm deploy` command would shadow the script.
+
+Secrets are set once per Worker with wrangler:
+
+```bash
+wrangler secret put SESSION_SECRET
+wrangler secret put BLOG_GITHUB_APP_CLIENT_ID
+wrangler secret put BLOG_GITHUB_APP_INSTALLATION_ID
+wrangler secret put BLOG_GITHUB_APP_PRIVATE_KEY
+```
+
+Changing `SESSION_SECRET` or moving to this version signs everyone out: sessions from the Astro version are not carried over, so log in to `/admin/login` once after the first deploy.
+
+## Test and check
+
+```bash
+pnpm test        # vitest (jsdom)
+pnpm typecheck   # wrangler types, react-router typegen, tsc -b
+pnpm lint        # prettier --check and eslint
+pnpm format      # prettier --write
+```

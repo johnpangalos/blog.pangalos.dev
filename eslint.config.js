@@ -7,8 +7,8 @@ export default [
   {
     ignores: [
       "**/*.cjs",
-      "dist/**",
-      ".astro/**",
+      "build/**",
+      ".react-router/**",
       ".wrangler/**",
       "worker-configuration.d.ts",
     ],

@@ -9,12 +9,12 @@
       "automerge": true
     },
     {
-      "matchPackagePrefixes": ["@astrojs/", "astro"],
-      "groupName": "astro packages"
-    },
-    {
       "matchPackagePrefixes": ["react", "@types/react"],
       "groupName": "react packages"
+    },
+    {
+      "matchPackagePrefixes": ["react-router", "@react-router/"],
+      "groupName": "react-router packages"
     },
     {
       "matchPackagePrefixes": ["@typescript-eslint/"],

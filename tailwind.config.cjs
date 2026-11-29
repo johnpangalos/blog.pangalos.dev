@@ -1,5 +1,5 @@
 module.exports = {
-  content: ["./src/**/*.{html,js,ts,md,astro,mdx,tsx,jsx}"],
+  content: ["./app/**/*.{js,ts,md,mdx,tsx,jsx}"],
   darkMode: "class",
   theme: {
     extend: {

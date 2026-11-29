@@ -10,6 +10,8 @@ import { passkey } from "../../lib/passkey";
 export default function LoginForm() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
+  const [setupCode, setSetupCode] = useState("");
+  const [needsSetupCode, setNeedsSetupCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +26,45 @@ export default function LoginForm() {
     setError(msg);
   };
 
+  // Signs in with an existing passkey. Returns false when there is none this
+  // browser can use here, so the caller should register one instead.
+  const signIn = async (trimmed: string): Promise<boolean> => {
+    const loginResult = await passkey.loginOptions(trimmed);
+
+    if (loginResult.error) {
+      if (loginResult.error.code === "NOT_FOUND") {
+        showSuccess("No passkey found. Registering a new one...");
+        return false;
+      }
+      showError(loginResult.error.message || "Login failed");
+      return true;
+    }
+
+    showSuccess("Tap your passkey to sign in...");
+
+    try {
+      const credential = await startAuthentication({
+        optionsJSON: loginResult.data.options,
+      });
+      const verifyResult = await passkey.loginVerify(credential);
+
+      if (verifyResult.error) {
+        showError(verifyResult.error.message || "Authentication failed");
+        return true;
+      }
+
+      showSuccess("Authenticated! Redirecting...");
+      navigate("/admin");
+      return true;
+    } catch (authErr: any) {
+      if (authErr.name !== "NotAllowedError") {
+        throw authErr;
+      }
+      showSuccess("No passkey found for this domain. Registering a new one...");
+      return false;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -33,49 +74,34 @@ export default function LoginForm() {
       return;
     }
 
+    const code = setupCode.trim();
+    if (needsSetupCode && !code) {
+      showError("Please enter the setup code");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      const loginResult = await passkey.loginOptions(trimmed);
-
-      if (loginResult.error && loginResult.error.code !== "NOT_FOUND") {
-        showError(loginResult.error.message || "Login failed");
+      // With a setup code the login prompt already failed, so go straight
+      // to registration instead of asking for a passkey again.
+      if (!code && (await signIn(trimmed))) {
         return;
       }
 
-      if (loginResult.data) {
-        showSuccess("Tap your passkey to sign in...");
-
-        try {
-          const credential = await startAuthentication({
-            optionsJSON: loginResult.data.options,
-          });
-          const verifyResult = await passkey.loginVerify(credential);
-
-          if (verifyResult.error) {
-            showError(verifyResult.error.message || "Authentication failed");
-            return;
-          }
-
-          showSuccess("Authenticated! Redirecting...");
-          navigate("/admin");
-          return;
-        } catch (authErr: any) {
-          if (authErr.name === "NotAllowedError") {
-            showSuccess(
-              "No passkey found for this domain. Registering a new one...",
-            );
-          } else {
-            throw authErr;
-          }
-        }
-      } else {
-        showSuccess("No passkey found. Registering a new one...");
-      }
-
-      const regResult = await passkey.registerOptions(trimmed);
+      const regResult = await passkey.registerOptions(
+        trimmed,
+        code || undefined,
+      );
 
       if (regResult.error) {
+        if (regResult.error.code === "SETUP_CODE_REQUIRED") {
+          setNeedsSetupCode(true);
+          showError(
+            "No passkey for this device. Enter the setup code to add one.",
+          );
+          return;
+        }
         showError(regResult.error.message || "Registration failed");
         return;
       }
@@ -115,6 +141,20 @@ export default function LoginForm() {
           <Label className="mb-2 block text-sm font-medium">Email</Label>
           <Input className="mb-4 w-full rounded border border-stone-300 bg-white px-3 py-2 text-stone-900 focus:border-fuchsia-500 focus:outline-none focus:ring-1 focus:ring-fuchsia-500 dark:border-stone-600 dark:bg-stone-800 dark:text-white" />
         </TextField>
+        {needsSetupCode && (
+          <TextField
+            type="password"
+            isRequired
+            value={setupCode}
+            onChange={setSetupCode}
+          >
+            <Label className="mb-2 block text-sm font-medium">Setup code</Label>
+            <Input
+              autoComplete="off"
+              className="mb-4 w-full rounded border border-stone-300 bg-white px-3 py-2 text-stone-900 focus:border-fuchsia-500 focus:outline-none focus:ring-1 focus:ring-fuchsia-500 dark:border-stone-600 dark:bg-stone-800 dark:text-white"
+            />
+          </TextField>
+        )}
         <Button
           type="submit"
           isDisabled={submitting}

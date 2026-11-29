@@ -6,7 +6,11 @@ import type {
 } from "@simplewebauthn/browser";
 
 export type PasskeyErrorCode =
-  "BAD_REQUEST" | "FORBIDDEN" | "NOT_FOUND" | "UNPROCESSABLE_CONTENT";
+  | "BAD_REQUEST"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "SETUP_CODE_REQUIRED"
+  | "UNPROCESSABLE_CONTENT";
 
 type Result<T> =
   | { data: T; error?: undefined }
@@ -33,10 +37,13 @@ export const passkey = {
     }),
   loginVerify: (credential: AuthenticationResponseJSON) =>
     call<{ verified: true }>({ intent: "loginVerify", credential }),
-  registerOptions: (email: string) =>
+  // A signed-in admin can omit both arguments. Signed out, registration needs
+  // a setup code once a passkey exists.
+  registerOptions: (email?: string, setupCode?: string) =>
     call<{ options: PublicKeyCredentialCreationOptionsJSON }>({
       intent: "registerOptions",
       email,
+      setupCode,
     }),
   registerVerify: (credential: RegistrationResponseJSON) =>
     call<{ verified: true }>({ intent: "registerVerify", credential }),

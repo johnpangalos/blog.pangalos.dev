@@ -1,5 +1,6 @@
 import { data, Link } from "react-router";
 import { z } from "zod";
+import AddPasskeyButton from "../../components/admin/AddPasskeyButton";
 import DeletePostButton from "../../components/admin/DeletePostButton";
 import LogoutButton from "../../components/admin/LogoutButton";
 import PublishPostButton from "../../components/admin/PublishPostButton";
@@ -62,6 +63,7 @@ export default function AdminIndex({ loaderData }: Route.ComponentProps) {
           >
             New Post
           </Link>
+          <AddPasskeyButton />
           <LogoutButton />
         </div>
       </div>

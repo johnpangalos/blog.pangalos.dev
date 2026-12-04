@@ -8,6 +8,10 @@ declare namespace Cloudflare {
     BLOG_GITHUB_APP_INSTALLATION_ID: string;
     BLOG_GITHUB_APP_PRIVATE_KEY: string;
     SESSION_SECRET?: string;
+    // Lets a signed-out browser register a passkey once credentials exist
+    // (a new device or domain). Each value works once; set a new one to
+    // register again.
+    PASSKEY_SETUP_SECRET?: string;
   }
 }
 

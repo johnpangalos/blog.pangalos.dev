@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import type { AuthenticatorTransportFuture } from "@simplewebauthn/server";
 import { createSessionStorage } from "react-router";
 
-const ALLOWED_EMAIL = "john@pangalos.dev";
+export const ADMIN_EMAIL = "john@pangalos.dev";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
 
 export interface StoredCredential {
@@ -19,8 +19,14 @@ export interface UserRecord {
 
 type SessionData = {
   email: string;
+  // Login and registration challenges live under separate keys, so a
+  // challenge issued for one ceremony can never complete the other.
   challenge: string;
   challengeEmail: string;
+  registrationChallenge: string;
+  // Why registerOptions let this session register (see passkey.ts), checked
+  // again at registerVerify.
+  registrationGrant: string;
 };
 
 function randomSessionId(): string {
@@ -108,12 +114,16 @@ export function destroySession(
   return getSessionStorage().destroySession(session);
 }
 
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 export function isAllowedEmail(email: string): boolean {
-  return email.toLowerCase() === ALLOWED_EMAIL;
+  return normalizeEmail(email) === ADMIN_EMAIL;
 }
 
 export async function getUser(kv: KVNamespace): Promise<UserRecord | null> {
-  const data = await kv.get(`user:${ALLOWED_EMAIL}`);
+  const data = await kv.get(`user:${ADMIN_EMAIL}`);
   if (!data) return null;
   return JSON.parse(data);
 }
@@ -122,12 +132,17 @@ export async function saveUser(
   kv: KVNamespace,
   user: UserRecord,
 ): Promise<void> {
-  await kv.put(`user:${ALLOWED_EMAIL}`, JSON.stringify(user));
+  await kv.put(`user:${ADMIN_EMAIL}`, JSON.stringify(user));
+}
+
+export function isAdminSession(
+  session: Awaited<ReturnType<typeof getSession>>,
+): boolean {
+  return session.get("email") === ADMIN_EMAIL;
 }
 
 export async function isAuthenticated(request: Request): Promise<boolean> {
-  const session = await getSession(request);
-  return session.get("email") === ALLOWED_EMAIL;
+  return isAdminSession(await getSession(request));
 }
 
 export function getHostname(request: Request): string {

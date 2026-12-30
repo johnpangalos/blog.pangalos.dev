@@ -56,8 +56,12 @@
     "@simplewebauthn/browser": "13.3.0",
     "@simplewebauthn/server": "13.3.2",
     "astro": "6.4.8",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-mdx": "3.0.0",
+    "micromark-extension-mdxjs": "3.0.0",
     "react": "19.2.7",
     "react-aria-components": "1.19.0",
-    "react-dom": "19.2.7"
+    "react-dom": "19.2.7",
+    "yaml": "2.8.2"
   }
 }

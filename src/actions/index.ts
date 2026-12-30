@@ -59,8 +59,8 @@ export const server = {
           });
         }
 
-        await createPost(slug, input.content, input.draft);
-        return { slug };
+        const sha = await createPost(slug, input.content, input.draft);
+        return { slug, sha };
       },
     }),
 
@@ -80,8 +80,13 @@ export const server = {
           });
         }
 
-        await updatePost(input.slug, input.content, input.draft, input.sha);
-        return { slug: input.slug };
+        const sha = await updatePost(
+          input.slug,
+          input.content,
+          input.draft,
+          input.sha,
+        );
+        return { slug: input.slug, sha };
       },
     }),
 

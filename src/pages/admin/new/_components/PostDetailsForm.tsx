@@ -79,6 +79,9 @@ export default function PostDetailsForm({
     >
       <summary className="cursor-pointer font-bold">
         {details.title || "Untitled post"}
+        <span className="ml-2 inline-block text-sm font-normal text-stone-500 dark:text-stone-400">
+          {details.date || "No date"} · Details
+        </span>
       </summary>
       <div className="space-y-3 pb-2 pt-3">
         <TextField
@@ -95,7 +98,7 @@ export default function PostDetailsForm({
             onChange={(value) => update("date", value)}
           >
             <Label className="text-sm font-bold">Date</Label>
-            <Input placeholder={formatToday()} className={INPUT} />
+            <Input placeholder="e.g. July 8, 2022" className={INPUT} />
           </TextField>
           <Button
             onPress={() => update("date", formatToday())}

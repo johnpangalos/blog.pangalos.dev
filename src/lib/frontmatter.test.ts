@@ -34,6 +34,12 @@ describe("details", () => {
     );
   });
 
+  it("quotes values that Astro would otherwise read as dates", () => {
+    expect(setDetail("date: May 2", "date", "2026-01-01")).toBe(
+      'date: "2026-01-01"',
+    );
+  });
+
   it("reports invalid YAML", () => {
     expect(getFrontmatterError(YAML)).toBeNull();
     expect(getFrontmatterError('title: "oops')).not.toBeNull();
@@ -41,6 +47,16 @@ describe("details", () => {
 });
 
 describe("draft flag", () => {
+  it.each([
+    ["draft: true # not yet", true],
+    ["draft: True", true],
+    ["draft: false", false],
+    ["seo:\n  draft: true", false],
+    ['draft: true\ntitle: "broken', false],
+  ])("reads %j as %s", (yaml, expected) => {
+    expect(isDraftContent(`---\n${yaml}\n---\n`)).toBe(expected);
+  });
+
   it("only looks at the frontmatter", () => {
     const content = `---\ntitle: "x"\n---\n\ndraft: true\n`;
     expect(isDraftContent(content)).toBe(false);

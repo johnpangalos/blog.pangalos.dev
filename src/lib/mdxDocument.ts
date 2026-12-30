@@ -11,8 +11,61 @@ export interface MdxDocument {
   body: string;
 }
 
-const LEADING_IMPORT =
-  /^import\s+(.+?)\s+from\s+["'][^"']+["'];?[ \t]*(?:\n|$)/;
+const LEADING_IMPORT = /^import\s+.+?\s+from\s+["'][^"']+["'];?[ \t]*(?:\n|$)/;
+
+function parseMdx(source: string) {
+  return fromMarkdown(source, {
+    extensions: [mdxjs()],
+    mdastExtensions: [mdxFromMarkdown()],
+  });
+}
+
+type Root = ReturnType<typeof parseMdx>;
+type MdxNode = Root | Root["children"][number];
+
+/** Names bound by the import statements in this ESM source. */
+function getImportedNames(esm: string): Set<string> {
+  const names = new Set<string>();
+  for (const node of parseMdx(esm).children) {
+    if (node.type !== "mdxjsEsm") continue;
+    for (const statement of node.data?.estree?.body ?? []) {
+      if (statement.type !== "ImportDeclaration") continue;
+      for (const { local } of statement.specifiers) names.add(local.name);
+    }
+  }
+  return names;
+}
+
+/**
+ * MDXEditor accepts some Markdown but changes its meaning when saving. Returns
+ * what this body has of that, or null when it is safe to edit as rich text.
+ */
+export function findLossyMarkdown(body: string): string | null {
+  function visit(node: MdxNode, inFormatting: boolean): string | null {
+    if (node.type === "break") return "hard line breaks";
+    if (node.type === "text" && /\[\^[^\]]+\]/.test(node.value)) {
+      return "[^1] footnotes";
+    }
+    if (node.type === "list" && node.ordered && node.start !== 1) {
+      return "numbered lists that don't start at 1";
+    }
+    if (node.type === "listItem") {
+      const paragraphs = node.children.filter((c) => c.type === "paragraph");
+      if (paragraphs.length > 1) return "list items with several paragraphs";
+    }
+    if (node.type === "link" && inFormatting) return "bold or italic links";
+
+    if (!("children" in node)) return null;
+    const formats =
+      inFormatting || node.type === "strong" || node.type === "emphasis";
+    for (const child of node.children) {
+      const found = visit(child, formats);
+      if (found) return found;
+    }
+    return null;
+  }
+  return visit(parseMdx(body), false);
+}
 
 /**
  * Split a post so that the rich text editor only sees prose and components.
@@ -21,10 +74,7 @@ const LEADING_IMPORT =
  */
 export function splitDocument(content: string): MdxDocument {
   const { yaml, rest } = splitFrontmatter(content);
-  const tree = fromMarkdown(rest, {
-    extensions: [mdxjs()],
-    mdastExtensions: [mdxFromMarkdown()],
-  });
+  const tree = parseMdx(rest);
 
   const statements: string[] = [];
   let body = "";
@@ -54,12 +104,21 @@ export function mergeEditorOutput(
   const added: string[] = [];
 
   let match = body.match(LEADING_IMPORT);
-  while (match) {
-    const name = match[1];
-    const known = new RegExp(`^import\\s[^\\n]*\\b${name}\\b`, "m");
-    if (!known.test(esm)) added.push(match[0].trim());
-    body = body.slice(match[0].length).trimStart();
-    match = body.match(LEADING_IMPORT);
+  if (match) {
+    const known = getImportedNames(esm);
+    while (match) {
+      const statement = match[0].trim();
+      let names: Set<string>;
+      try {
+        names = getImportedNames(statement);
+      } catch {
+        // Prose that starts like an import. Saving reports it as invalid.
+        break;
+      }
+      if ([...names].some((name) => !known.has(name))) added.push(statement);
+      body = body.slice(match[0].length).trimStart();
+      match = body.match(LEADING_IMPORT);
+    }
   }
 
   // Imports go first: the existing block may start with a multi-line export.

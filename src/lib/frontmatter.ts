@@ -1,4 +1,4 @@
-import { parseDocument, isMap } from "yaml";
+import { parseDocument, isMap, isScalar, Scalar } from "yaml";
 
 export interface PostDetails {
   title: string;
@@ -62,6 +62,11 @@ export function setDetail<K extends keyof PostDetails>(
     doc.set(key, doc.createNode(value, { flow: true }));
   } else {
     doc.set(key, value);
+    // Astro reads an unquoted 2026-01-01 as a date and rejects the post.
+    const node = doc.get(key, true);
+    if (isScalar(node) && node.type === Scalar.PLAIN) {
+      node.type = Scalar.QUOTE_DOUBLE;
+    }
   }
   return doc
     .toString({
@@ -75,7 +80,8 @@ export function setDetail<K extends keyof PostDetails>(
 
 export function isDraftContent(content: string): boolean {
   const { yaml } = splitFrontmatter(content);
-  return yaml !== null && /^draft:\s*true\s*$/m.test(yaml);
+  if (yaml === null || getFrontmatterError(yaml)) return false;
+  return parseDocument(yaml).get("draft") === true;
 }
 
 export function setDraftFlag(content: string, draft: boolean): string {

@@ -15,9 +15,14 @@ import {
   jsxPlugin,
 } from "@mdxeditor/editor";
 import "@mdxeditor/editor/style.css";
+import "./editor.css";
+import { oneDark } from "@codemirror/theme-one-dark";
 import { RichEditorBar } from "./EditorBar";
 import { blogJsxComponentDescriptors } from "./jsxComponentDescriptors";
 import { useIsDark } from "./useIsDark";
+
+// Not inline: a new array would rebuild every code block on each render.
+const CODE_EXTENSIONS = [oneDark];
 
 export default function MdxEditorField({
   defaultValue,
@@ -41,8 +46,17 @@ export default function MdxEditorField({
       onChange={(value, isInitialNormalize) => {
         if (!isInitialNormalize) onChange(value);
       }}
+      translation={(key, defaultValue, interpolations = {}) => {
+        // There is no upload, only adding by URL.
+        if (key === "uploadImage.dialogTitle") return "Add an image";
+        return Object.entries(interpolations).reduce(
+          (text, [name, value]) =>
+            text.replaceAll(`{{${name}}}`, String(value)),
+          defaultValue,
+        );
+      }}
       onError={({ error }) => onError(error)}
-      contentEditableClassName="prose prose-slate dark:prose-invert max-w-none min-h-[300px] px-4 py-2"
+      contentEditableClassName="prose prose-slate max-w-none min-h-[300px] px-4 py-2 !font-serif dark:prose-invert lg:prose-lg prose-headings:font-display prose-headings:font-bold dark:prose-headings:text-amber-500 [&_li>p]:my-0"
       plugins={[
         headingsPlugin(),
         listsPlugin(),
@@ -55,6 +69,7 @@ export default function MdxEditorField({
         jsxPlugin({ jsxComponentDescriptors: blogJsxComponentDescriptors }),
         codeBlockPlugin({ defaultCodeBlockLanguage: "" }),
         codeMirrorPlugin({
+          codeMirrorExtensions: CODE_EXTENSIONS,
           codeBlockLanguages: {
             "": "Plain Text",
             js: "JavaScript",
@@ -71,7 +86,8 @@ export default function MdxEditorField({
           },
         }),
         toolbarPlugin({
-          toolbarClassName: "!rounded-b-none !z-10",
+          toolbarClassName:
+            "!rounded-b-none !z-10 !bg-stone-100 dark:!bg-stone-800",
           toolbarContents: () => <RichEditorBar />,
         }),
         // Must come last: it only enables typing shortcuts (like

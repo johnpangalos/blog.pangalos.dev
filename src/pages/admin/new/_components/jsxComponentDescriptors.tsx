@@ -94,20 +94,22 @@ const LINK_FIELDS: PropField[] = [{ name: "to", label: "URL" }];
 
 function LinkEditor({ mdastNode }: JsxEditorProps) {
   return (
-    <span className="inline-flex items-baseline rounded bg-orange-100 px-1 text-orange-700 dark:bg-orange-950 dark:text-orange-300">
+    <span className="rounded bg-orange-100 box-decoration-clone px-1 text-orange-700 dark:bg-orange-950 dark:text-orange-300">
       <NestedLexicalEditor<JsxNode>
         getContent={(node) => node.children as never}
         getUpdatedMdastNode={(node, children) =>
           ({ ...node, children }) as JsxNode
         }
-        contentEditableProps={{ className: "!bg-transparent !p-0" }}
+        contentEditableProps={{
+          className: "!inline !bg-transparent !p-0 [&>p]:!inline",
+        }}
       />
       <span contentEditable={false}>
         <ComponentProps mdastNode={mdastNode} fields={LINK_FIELDS}>
           <span
             role="button"
             aria-label="Edit link URL"
-            className="cursor-pointer pl-1"
+            className="-my-2 -mr-1 cursor-pointer px-2 py-2"
           >
             ↗
           </span>

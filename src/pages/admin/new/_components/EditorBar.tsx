@@ -1,15 +1,19 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, type RefObject } from "react";
 import {
   BlockTypeSelect,
   BoldItalicUnderlineToggles,
   CreateLink,
   ListsToggle,
+  NESTED_EDITOR_UPDATED_COMMAND,
   UndoRedo,
+  activeEditor$,
   insertCodeBlock$,
   insertJsx$,
   insertTable$,
   insertThematicBreak$,
   openNewImageDialog$,
+  rootEditor$,
+  useCellValues,
   usePublisher,
 } from "@mdxeditor/editor";
 import { Button } from "react-aria-components";
@@ -25,6 +29,8 @@ export interface EditorBarState {
   /** Published posts only get "Update"; drafts can be saved or published. */
   isPublished: boolean;
   onSave: (draft: boolean) => void;
+  /** Set by the rich editor; see useCommitNestedEdit. */
+  commitNestedEditRef: RefObject<() => void>;
 }
 
 /** MDXEditor renders the toolbar itself, so the state comes in by context. */
@@ -36,7 +42,30 @@ function useEditorBar(): EditorBarState {
   return state;
 }
 
-function InsertMenu() {
+/**
+ * Table cells and link text are editors of their own, which only hand over
+ * their text on blur. Saving with the keyboard has to ask for it. Returns
+ * whether the cursor is in one of them.
+ */
+function useCommitNestedEdit(): boolean {
+  const { commitNestedEditRef } = useEditorBar();
+  const [activeEditor, rootEditor] = useCellValues(activeEditor$, rootEditor$);
+  const isNested = activeEditor !== null && activeEditor !== rootEditor;
+
+  useEffect(() => {
+    if (!isNested) return;
+    commitNestedEditRef.current = () => {
+      activeEditor.dispatchCommand(NESTED_EDITOR_UPDATED_COMMAND, undefined);
+    };
+    return () => {
+      commitNestedEditRef.current = () => {};
+    };
+  }, [activeEditor, isNested, commitNestedEditRef]);
+
+  return isNested;
+}
+
+function InsertMenu({ isDisabled }: { isDisabled: boolean }) {
   const insertJsx = usePublisher(insertJsx$);
   const insertTable = usePublisher(insertTable$);
   const insertThematicBreak = usePublisher(insertThematicBreak$);
@@ -70,7 +99,8 @@ function InsertMenu() {
   return (
     <select
       aria-label="Insert"
-      className="h-8 w-[4.5rem] rounded border border-stone-300 bg-white px-1 text-sm text-stone-900 dark:border-stone-600 dark:bg-stone-800 dark:text-white"
+      disabled={isDisabled}
+      className="h-8 w-[4.5rem] rounded border border-stone-300 bg-white px-1 text-sm text-stone-900 disabled:opacity-50 dark:border-stone-600 dark:bg-stone-800 dark:text-white"
       value=""
       onChange={(e) => actions[e.target.value]?.()}
     >
@@ -85,9 +115,9 @@ function InsertMenu() {
 }
 
 const PRIMARY =
-  "rounded bg-fuchsia-700 px-3 py-1 text-sm font-bold text-white hover:bg-fuchsia-800 disabled:opacity-50 dark:bg-fuchsia-600 dark:hover:bg-fuchsia-700";
+  "rounded bg-fuchsia-700 px-3 py-1 font-sans text-sm font-bold text-white hover:bg-fuchsia-800 disabled:opacity-50 dark:bg-fuchsia-600 dark:hover:bg-fuchsia-700";
 const SECONDARY =
-  "whitespace-nowrap rounded border border-stone-300 bg-white px-3 py-1 text-sm font-bold text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700";
+  "whitespace-nowrap rounded border border-stone-300 bg-white px-3 py-1 font-sans text-sm font-bold text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700";
 
 function SaveButtons() {
   const { isPublished, isSaving, onSave } = useEditorBar();
@@ -157,18 +187,24 @@ function StatusAndActions() {
 
 /** Rendered inside MDXEditor's own (sticky) toolbar. */
 export function RichEditorBar() {
+  // Cells and links hold one line of text; anything else in them is not saved.
+  const isNested = useCommitNestedEdit();
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
         <UndoRedo />
         <StatusAndActions />
       </div>
-      <div className="flex items-center sm:gap-1 max-sm:[&_[role=combobox]]:!mx-0 max-sm:[&_[role=combobox]]:!w-[5.5rem]">
-        <BlockTypeSelect />
+      <div className="flex items-center sm:gap-1 max-sm:[&_[role=combobox]]:!mx-0 max-sm:[&_[role=combobox]]:!w-24 max-sm:[&_[role=combobox]]:!text-xs">
+        <div inert={isNested} className="[&[inert]]:opacity-50">
+          <BlockTypeSelect />
+        </div>
         <BoldItalicUnderlineToggles options={["Bold", "Italic"]} />
         <CreateLink />
-        <ListsToggle options={["bullet", "number"]} />
-        <InsertMenu />
+        <div inert={isNested} className="[&[inert]]:opacity-50">
+          <ListsToggle options={["bullet", "number"]} />
+        </div>
+        <InsertMenu isDisabled={isNested} />
       </div>
     </div>
   );

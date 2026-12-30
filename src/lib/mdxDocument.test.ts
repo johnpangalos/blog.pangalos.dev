@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { joinDocument, mergeEditorOutput, splitDocument } from "./mdxDocument";
+import {
+  findLossyMarkdown,
+  joinDocument,
+  mergeEditorOutput,
+  splitDocument,
+} from "./mdxDocument";
 
 const POST = `---
 title: "x"
@@ -54,5 +59,48 @@ Hello`;
       esm: `import Link from '../../components/Link.tsx'\n${esm}`,
       body: "Hello",
     });
+  });
+});
+
+describe("mergeEditorOutput with similar imports", () => {
+  const output = "import Link from './Link.tsx'\n\nHello";
+
+  it("adds an import whose name only appears in another path", () => {
+    const { esm } = mergeEditorOutput('import A from "./Link.tsx";', output);
+    expect(esm).toContain("import Link from");
+  });
+
+  it("leaves prose that starts like an import alone", () => {
+    const prose = 'import goods and tea from "China"';
+    expect(mergeEditorOutput("", prose)).toEqual({ esm: "", body: prose });
+  });
+
+  it("does not repeat a name from a multi-line import", () => {
+    const existing = 'import {\n  Link\n} from "./x";';
+    expect(mergeEditorOutput(existing, output).esm).toBe(existing);
+  });
+});
+
+describe("findLossyMarkdown", () => {
+  it.each([
+    "Text[^1]\n\n[^1]: The note",
+    "one\\\ntwo",
+    "one  \ntwo",
+    "3. three\n4. four",
+    "- a\n\n  b",
+    "**[a](https://x.com)**",
+    "<div>\n  3. three\n</div>",
+  ])("flags %j", (body) => {
+    expect(findLossyMarkdown(body)).not.toBeNull();
+  });
+
+  it.each([
+    "1. one\n2. two",
+    "- a\n  - b",
+    "**b** [a](https://x.com)",
+    "`[^1]` and one\ntwo",
+    "",
+  ])("accepts %j", (body) => {
+    expect(findLossyMarkdown(body)).toBeNull();
   });
 });

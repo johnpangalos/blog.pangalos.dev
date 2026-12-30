@@ -9,6 +9,7 @@ import {
   splitFrontmatter,
 } from "../../../../lib/frontmatter";
 import {
+  findLossyMarkdown,
   joinDocument,
   mergeEditorOutput,
   splitDocument,
@@ -55,18 +56,32 @@ function errorText(error: unknown): string {
 }
 
 /** Why this content can't be saved, or null when it can. */
-function getContentProblem(content: string): string | null {
+function getContentProblem(content: string, draft: boolean): string | null {
   const { yaml } = splitFrontmatter(content);
   if (yaml === null) return "The post needs frontmatter with a title";
   const yamlError = getFrontmatterError(yaml);
   if (yamlError) return `Frontmatter is invalid: ${yamlError}`;
-  if (!readDetails(yaml).title.trim()) return "Add a title first";
+  const { title, date } = readDetails(yaml);
+  if (!title.trim()) return "Add a title first";
+  // The home page sorts by date.
+  if (!draft && Number.isNaN(new Date(date).getTime())) {
+    return "Add a valid date first";
+  }
   try {
     splitDocument(content);
   } catch (error) {
     return `MDX is invalid: ${errorText(error)}`;
   }
   return null;
+}
+
+/** Stay at about the same place in the post while the view is swapped. */
+function keepScrollProportion() {
+  const page = document.documentElement;
+  const proportion = window.scrollY / page.scrollHeight;
+  requestAnimationFrame(() => {
+    window.scrollTo(0, proportion * page.scrollHeight);
+  });
 }
 
 function getSavedMessage(draft: boolean): string {
@@ -178,6 +193,8 @@ function openContent(content: string): {
     const yamlError = yaml && getFrontmatterError(yaml);
     if (yamlError) throw new Error(yamlError);
     const document = splitDocument(content);
+    const lossy = findLossyMarkdown(document.body);
+    if (lossy) throw new Error(`It can't save ${lossy}`);
     return {
       view: { mode: "rich", body: document.body, key: 0 },
       document,
@@ -219,6 +236,7 @@ function PostEditor({
   const savedRef = useRef(saved);
   const documentRef = useRef(initial.document);
   const savingRef = useRef(false);
+  const commitNestedEditRef = useRef(() => {});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flushLocalDraft = useCallback(() => {
@@ -241,11 +259,15 @@ function PostEditor({
 
   useEffect(() => {
     // Phones often kill background tabs, so don't wait for the timer.
-    window.addEventListener("pagehide", flushLocalDraft);
-    document.addEventListener("visibilitychange", flushLocalDraft);
+    function handleHide() {
+      commitNestedEditRef.current();
+      flushLocalDraft();
+    }
+    window.addEventListener("pagehide", handleHide);
+    document.addEventListener("visibilitychange", handleHide);
     return () => {
-      window.removeEventListener("pagehide", flushLocalDraft);
-      document.removeEventListener("visibilitychange", flushLocalDraft);
+      window.removeEventListener("pagehide", handleHide);
+      document.removeEventListener("visibilitychange", handleHide);
       if (timer.current) clearTimeout(timer.current);
     };
   }, [flushLocalDraft]);
@@ -266,6 +288,8 @@ function PostEditor({
   }
 
   function changeMode(mode: EditorMode) {
+    keepScrollProportion();
+    commitNestedEditRef.current();
     if (mode === "mdx") {
       documentRef.current = null;
       setView((prev) => ({ ...prev, mode }));
@@ -288,8 +312,9 @@ function PostEditor({
 
   async function save(draft: boolean) {
     if (savingRef.current) return;
+    commitNestedEditRef.current();
 
-    const problem = getContentProblem(contentRef.current);
+    const problem = getContentProblem(contentRef.current, draft);
     if (problem) {
       setStatus({ message: problem, isError: true });
       return;
@@ -390,6 +415,7 @@ function PostEditor({
         isSaving,
         isPublished,
         onSave: save,
+        commitNestedEditRef,
       }}
     >
       <div className="mt-8 space-y-4">
@@ -410,8 +436,8 @@ function PostEditor({
             role="alert"
             className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
           >
-            The rich text editor can&apos;t show this post, so here is the MDX.
-            Nothing is missing. ({richError})
+            This post is open as MDX because the rich text editor can&apos;t
+            handle all of it. Nothing is missing. ({richError})
           </p>
         )}
 

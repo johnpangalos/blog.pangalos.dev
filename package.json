@@ -50,6 +50,7 @@
     "@astrojs/cloudflare": "13.7.0",
     "@astrojs/mdx": "5.0.6",
     "@astrojs/react": "5.0.7",
+    "@codemirror/theme-one-dark": "^6.1.3",
     "@mdxeditor/editor": "3.55.0",
     "@octokit/auth-app": "8.2.0",
     "@octokit/rest": "22.0.1",

@@ -74,7 +74,7 @@ const sampleData: PostFormData = {
   slug: "test-post",
   sha: "abc123",
   content:
-    '---\nauthor: "John Pangalos"\ntitle: "Test Post Title"\n---\n\n## Hello\n\nSome content here.',
+    '---\nauthor: "John Pangalos"\ntitle: "Test Post Title"\ndate: "July 8, 2022"\n---\n\n## Hello\n\nSome content here.',
 };
 
 const KEY = "admin-article-edit-test-post";
@@ -127,6 +127,59 @@ describe("PostForm", () => {
     expect(first[0].content).toContain('title: "Test Post Title"');
     expect(first[0].content).toContain("Edited");
     expect(second[0]).toMatchObject({ sha: "def456" });
+  });
+
+  it("keeps what was typed while a save was running", async () => {
+    let finish = () => {};
+    vi.mocked(actions.blog.update).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              data: { slug: "test-post", sha: "def456" },
+              error: undefined,
+            });
+        }) as never,
+    );
+    render(<PostForm initialData={sampleData} />);
+    const editor = screen.getByTestId("mdx-editor");
+
+    fireEvent.change(editor, { target: { value: "First" } });
+    fireEvent.click(screen.getByText("Publish"));
+    fireEvent.click(screen.getByText("Publish"));
+    fireEvent.change(editor, { target: { value: "Second" } });
+    finish();
+
+    await screen.findByText("Unsaved (kept in this browser)");
+    expect(actions.blog.update).toHaveBeenCalledTimes(1);
+    const stored = JSON.parse(localStorage.getItem(KEY)!);
+    expect(stored.content).toContain("Second");
+    expect(stored.baseSha).toBe("def456");
+  });
+
+  it("keeps the changes when saving fails", async () => {
+    vi.mocked(actions.blog.update).mockRejectedValue(new Error("offline"));
+    render(<PostForm initialData={sampleData} />);
+    fireEvent.change(screen.getByTestId("mdx-editor"), {
+      target: { value: "Edited" },
+    });
+    fireEvent.click(screen.getByText("Publish"));
+
+    await screen.findByText("Not saved: offline");
+    fireEvent(window, new Event("pagehide"));
+    expect(localStorage.getItem(KEY)).toContain("Edited");
+    expect(screen.getByRole("status")).toHaveTextContent("Not saved: offline");
+  });
+
+  it("does not publish a post without a valid date", () => {
+    const content = `---\ntitle: "New"\ndate: ""\ndraft: true\n---\n\nHi\n`;
+    render(<PostForm initialData={{ ...sampleData, content }} />);
+    fireEvent.click(screen.getByText("Publish"));
+    expect(screen.getByRole("status")).toHaveTextContent("Add a valid date");
+    expect(actions.blog.update).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Save draft"));
+    expect(actions.blog.update).toHaveBeenCalledTimes(1);
   });
 
   it("does not create a post without a title", () => {

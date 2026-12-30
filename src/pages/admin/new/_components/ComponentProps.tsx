@@ -56,6 +56,7 @@ export function updateAttributes(
   for (const field of fields) {
     const value = values[field.name] ?? "";
     if (value === getAttrValue(attributes, field.name)) continue;
+    if (value === "" && field.numeric) continue;
 
     const others = (attr: Attributes[number]) =>
       attr.type !== "mdxJsxAttribute" || attr.name !== field.name;
@@ -111,7 +112,7 @@ export function ComponentProps({
 
   function renderInput(field: PropField): ReactNode {
     const className =
-      "w-52 rounded border border-stone-300 bg-white px-2 py-1 text-stone-900 disabled:opacity-60 dark:border-stone-600 dark:bg-stone-900 dark:text-white";
+      "w-52 rounded border text-base sm:text-sm border-stone-300 bg-white px-2 py-1 text-stone-900 disabled:opacity-60 dark:border-stone-600 dark:bg-stone-900 dark:text-white";
     if (field.multiline) {
       return <TextArea rows={3} className={`${className} resize-y`} />;
     }
@@ -153,9 +154,12 @@ export function ComponentProps({
                     !field.numeric && isExpression(attributes, field.name)
                   }
                   value={values[field.name] ?? ""}
-                  onChange={(value) =>
-                    setValues((prev) => ({ ...prev, [field.name]: value }))
-                  }
+                  onChange={(value) => {
+                    let next = value;
+                    // Anything else would be saved as broken code.
+                    if (field.numeric) next = value.replace(/\D/g, "");
+                    setValues((prev) => ({ ...prev, [field.name]: next }));
+                  }}
                   className="flex items-start gap-2"
                 >
                   <Label className="w-14 pt-1 font-semibold">

@@ -1,39 +1,173 @@
-/*
- * Fixes for MDXEditor's own parts. Its class names carry a generated suffix,
- * so they are matched by the stable part of the name.
- */
-
-/* Fuchsia buttons, like the rest of the admin. */
-.mdxeditor,
-.mdxeditor-popup-container {
-  --accentSolidHover: #a21caf;
-  --accentBorder: #a21caf;
+/* The writing area follows the look of the blog itself: .prose in BlogLayout. */
+.mdx-editor {
+  @apply relative font-serif leading-7 text-slate-700 dark:text-slate-300 lg:text-lg lg:leading-8;
 }
 
-.mdxeditor-popup-container [class*="_primaryButton_"] {
-  color: white;
+.mdx-text {
+  @apply relative min-h-[1em] whitespace-pre-wrap break-words outline-none;
 }
 
-/* Dialogs and menus must open above the pinned toolbar. */
-.mdxeditor-popup-container {
-  z-index: 20;
+.mdx-block {
+  @apply my-5 lg:my-6;
 }
 
-.mdxeditor-popup-container [class*="_dialogContent_"] {
-  box-sizing: border-box;
-  width: 26rem;
-  max-width: calc(100vw - 2rem);
-  padding: 0.75rem;
-  flex-direction: column;
-  align-items: stretch;
+.mdx-block:first-child {
+  @apply mt-0;
 }
 
-.mdxeditor-popup-container [class*="_dialogContent_"] input {
-  box-sizing: border-box;
-  width: 100%;
+.mdx-block[data-kind="setup"],
+.mdx-block[data-kind="tag"] {
+  @apply my-2;
 }
 
-/* Keep the language picker in a row of its own, not over the code. */
-.mdxeditor [class*="_codeMirrorWrapper_"] {
-  padding: 2.5rem 0 0;
+.mdx-block[data-selected] {
+  @apply rounded bg-fuchsia-100 ring-4 ring-fuchsia-100 dark:bg-fuchsia-950 dark:ring-fuchsia-950;
+}
+
+/* Lists are tighter than paragraphs. */
+.mdx-block[data-list] + .mdx-block[data-list] {
+  @apply -mt-3.5 lg:-mt-[1.125rem];
+}
+
+.mdx-block[data-kind="heading"] {
+  @apply mt-10 font-display font-bold leading-tight text-amber-600 dark:text-amber-500;
+}
+
+.mdx-block[data-level="1"],
+.mdx-block[data-level="2"] {
+  @apply text-2xl lg:text-3xl;
+}
+
+.mdx-block[data-level="3"] {
+  @apply text-xl lg:text-2xl;
+}
+
+.mdx-block[data-quote] {
+  @apply border-l-4 border-slate-200 pl-4 italic dark:border-slate-700;
+}
+
+.mdx-block[data-quote] + .mdx-block[data-quote] {
+  @apply -mt-5 pt-5 lg:-mt-6 lg:pt-6;
+}
+
+.mdx-text[data-placeholder]::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none absolute text-stone-400 dark:text-stone-500;
+}
+
+/* Syntax only shows where it can be edited. */
+.mdx-text .mdx-marker,
+.mdx-tag {
+  @apply font-mono text-[0.75em] font-normal not-italic text-stone-400 dark:text-stone-500;
+}
+
+.mdx-text:not(:focus) .mdx-marker,
+.mdx-text:not(:focus) .mdx-tag {
+  display: none;
+}
+
+.mdx-tag {
+  @apply mx-px cursor-pointer rounded bg-stone-100 px-1 dark:bg-stone-800;
+}
+
+.mdx-strong {
+  @apply font-semibold text-slate-900 dark:text-white;
+}
+
+.mdx-emphasis {
+  @apply italic;
+}
+
+.mdx-delete {
+  @apply line-through;
+}
+
+.mdx-inlineCode:not(.mdx-marker) {
+  @apply rounded bg-stone-100 px-1 font-mono text-[0.875em] dark:bg-stone-800;
+}
+
+.mdx-link,
+.mdx-Link,
+.mdx-a {
+  @apply text-orange-600 dark:text-orange-400;
+}
+
+.mdx-link-end {
+  @apply -my-2 cursor-pointer select-none rounded px-1.5 py-2 font-sans text-[0.8em] hover:bg-orange-100 dark:hover:bg-orange-950;
+}
+
+.mdx-tooltip {
+  @apply cursor-pointer border-b-2 border-dotted border-fuchsia-700 dark:border-fuchsia-400;
+}
+
+.mdx-footnote {
+  @apply -my-2 cursor-pointer px-1 py-2 align-super text-[0.7em] text-orange-600 dark:text-orange-400;
+}
+
+.mdx-entity {
+  @apply cursor-pointer;
+}
+
+.mdx-chip {
+  @apply cursor-pointer rounded bg-stone-100 px-1.5 py-0.5 font-mono text-xs text-stone-600 dark:bg-stone-800 dark:text-stone-300;
+}
+
+.mdx-image {
+  @apply inline-block cursor-pointer;
+}
+
+.mdx-image img {
+  @apply max-h-96 min-h-8 min-w-24 rounded bg-stone-100 text-sm dark:bg-stone-800;
+}
+
+.mdx-card {
+  @apply block w-full cursor-pointer rounded text-left outline-none ring-fuchsia-600 ring-offset-4 focus:ring-2 dark:ring-offset-stone-900;
+}
+
+.mdx-card[data-kind="divider"] {
+  @apply py-3;
+}
+
+.mdx-code {
+  @apply overflow-hidden rounded-md bg-[#24292e] font-mono text-sm leading-6 text-[#e1e4e8];
+}
+
+.mdx-code .mdx-text {
+  @apply p-4 pt-1;
+}
+
+.mdx-code-comment {
+  @apply text-[#8b949e];
+}
+
+.mdx-code-string {
+  @apply text-[#9ecbff];
+}
+
+.mdx-code-number {
+  @apply text-[#79b8ff];
+}
+
+.mdx-code-keyword {
+  @apply text-[#f97583];
+}
+
+.mdx-raw {
+  @apply rounded border border-stone-300 p-2 font-mono text-sm leading-6 dark:border-stone-600;
+}
+
+.mdx-raw[data-error] {
+  @apply border-red-400 dark:border-red-700;
+}
+
+.mdx-table {
+  @apply w-full table-fixed border-collapse text-base;
+}
+
+.mdx-table td {
+  @apply border border-stone-300 px-2 py-1 align-top dark:border-stone-600;
+}
+
+.mdx-table tr:first-child td {
+  @apply font-semibold;
 }

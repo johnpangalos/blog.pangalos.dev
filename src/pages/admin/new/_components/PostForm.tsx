@@ -5,25 +5,21 @@ import {
   getFrontmatterError,
   isDraftContent,
   readDetails,
+  replaceYaml,
   setDraftFlag,
   splitFrontmatter,
 } from "../../../../lib/frontmatter";
-import {
-  findLossyMarkdown,
-  joinDocument,
-  mergeEditorOutput,
-  splitDocument,
-  type MdxDocument,
-} from "../../../../lib/mdxDocument";
-import { EditorBarContext, MdxEditorBar, type EditorMode } from "./EditorBar";
+import { parsePost } from "../../../../lib/editor/mdx";
+import { EditorStore } from "../../../../lib/editor/store";
+import { MdxEditorBar, type EditorMode } from "./EditorBar";
 import {
   clearLocalDraft,
   readLocalDraft,
   writeLocalDraft,
   type LocalDraft,
 } from "./localDraft";
-import MdxEditorField from "./MdxEditorField";
 import PostDetailsForm from "./PostDetailsForm";
+import RichEditor, { CrashGuard } from "./RichEditor";
 
 export interface PostFormData {
   slug: string;
@@ -68,7 +64,7 @@ function getContentProblem(content: string, draft: boolean): string | null {
     return "Add a valid date first";
   }
   try {
-    splitDocument(content);
+    parsePost(content);
   } catch (error) {
     return `MDX is invalid: ${errorText(error)}`;
   }
@@ -175,38 +171,19 @@ function DraftConflict({
   );
 }
 
-interface EditorView {
-  mode: EditorMode;
-  /** What the rich editor was opened with; it is uncontrolled. */
-  body: string;
-  /** Remounts the editor and details form when content is replaced. */
-  key: number;
-}
-
-function openContent(content: string): {
-  view: EditorView;
-  document: MdxDocument | null;
-  error: string | null;
-} {
-  try {
-    const { yaml } = splitFrontmatter(content);
-    const yamlError = yaml && getFrontmatterError(yaml);
-    if (yamlError) throw new Error(yamlError);
-    const document = splitDocument(content);
-    const lossy = findLossyMarkdown(document.body);
-    if (lossy) throw new Error(`It can't save ${lossy}`);
-    return {
-      view: { mode: "rich", body: document.body, key: 0 },
-      document,
-      error: null,
-    };
-  } catch (error) {
-    return {
-      view: { mode: "mdx", body: "", key: 0 },
-      document: null,
-      error: errorText(error),
-    };
+/** Why this content can't be shown as rich text, or null when it can. */
+function getRichProblem(content: string): string | null {
+  const { yaml } = splitFrontmatter(content);
+  let problem = yaml && getFrontmatterError(yaml);
+  if (!problem) {
+    try {
+      parsePost(content);
+      return null;
+    } catch (error) {
+      problem = errorText(error);
+    }
   }
+  return `This can only be shown as rich text once this is fixed: ${problem}`;
 }
 
 function PostEditor({
@@ -218,14 +195,16 @@ function PostEditor({
   restored: LocalDraft | null;
   onDiscard: () => void;
 }) {
-  const [initial] = useState(() =>
-    openContent(restored?.content ?? initialData?.content ?? DEFAULT_CONTENT),
-  );
-  const [view, setView] = useState(initial.view);
-  const [richError, setRichError] = useState(initial.error);
   const [content, setContent] = useState(
     restored?.content ?? initialData?.content ?? DEFAULT_CONTENT,
   );
+  /** Why the post isn't shown as rich text. */
+  const [notice, setNotice] = useState(() => getRichProblem(content));
+  // Null while the post is edited as MDX.
+  const [store, setStore] = useState(() => {
+    if (notice) return null;
+    return new EditorStore(content);
+  });
   const [saved, setSaved] = useState(initialData);
   const [status, setStatus] = useState<Status>({ message: "" });
   const [isSaving, setIsSaving] = useState(false);
@@ -234,9 +213,9 @@ function PostEditor({
   // Always current, for callbacks that outlive the render they came from.
   const contentRef = useRef(content);
   const savedRef = useRef(saved);
-  const documentRef = useRef(initial.document);
+  // Kept while editing MDX, for its undo history.
+  const storeRef = useRef(store);
   const savingRef = useRef(false);
-  const commitNestedEditRef = useRef(() => {});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flushLocalDraft = useCallback(() => {
@@ -259,60 +238,59 @@ function PostEditor({
 
   useEffect(() => {
     // Phones often kill background tabs, so don't wait for the timer.
-    function handleHide() {
-      commitNestedEditRef.current();
-      flushLocalDraft();
-    }
-    window.addEventListener("pagehide", handleHide);
-    document.addEventListener("visibilitychange", handleHide);
+    window.addEventListener("pagehide", flushLocalDraft);
+    document.addEventListener("visibilitychange", flushLocalDraft);
     return () => {
-      window.removeEventListener("pagehide", handleHide);
-      document.removeEventListener("visibilitychange", handleHide);
+      window.removeEventListener("pagehide", flushLocalDraft);
+      document.removeEventListener("visibilitychange", flushLocalDraft);
       if (timer.current) clearTimeout(timer.current);
     };
   }, [flushLocalDraft]);
 
-  function handleEdit(next: string) {
-    if (next === contentRef.current) return;
-    contentRef.current = next;
-    setContent(next);
-    if (!savingRef.current) setStatus({ message: "Unsaved changes" });
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flushLocalDraft, AUTOSAVE_DELAY);
-  }
+  const handleEdit = useCallback(
+    (next: string) => {
+      if (next === contentRef.current) return;
+      contentRef.current = next;
+      setContent(next);
+      if (!savingRef.current) setStatus({ message: "Unsaved changes" });
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(flushLocalDraft, AUTOSAVE_DELAY);
+    },
+    [flushLocalDraft],
+  );
 
-  function editDocument(change: Partial<MdxDocument>) {
-    if (!documentRef.current) return;
-    documentRef.current = { ...documentRef.current, ...change };
-    handleEdit(joinDocument(documentRef.current));
-  }
+  useEffect(
+    () => store?.subscribe(() => handleEdit(store.getState().source)),
+    [store, handleEdit],
+  );
 
   function changeMode(mode: EditorMode) {
     keepScrollProportion();
-    commitNestedEditRef.current();
     if (mode === "mdx") {
-      documentRef.current = null;
-      setView((prev) => ({ ...prev, mode }));
+      setNotice(null);
+      setStore(null);
       return;
     }
-    const opened = openContent(contentRef.current);
-    documentRef.current = opened.document;
-    setRichError(opened.error);
-    setView((prev) => ({ ...opened.view, key: prev.key + 1 }));
+    const problem = getRichProblem(contentRef.current);
+    setNotice(problem);
+    if (problem) return;
+    if (storeRef.current) storeRef.current.replaceAll(contentRef.current);
+    else storeRef.current = new EditorStore(contentRef.current);
+    setStore(storeRef.current);
   }
 
-  // Never leave a half-loaded post in the rich editor: fall back to the text.
-  function handleRichError(message: string) {
-    documentRef.current = null;
-    setRichError(message);
-    setView((prev) => ({ ...prev, mode: "mdx" }));
+  function handleCrash(error: unknown) {
+    storeRef.current = null;
+    setStore(null);
+    setNotice(
+      `The rich text editor stopped working, so here is the post as MDX. Nothing is lost. (${errorText(error)})`,
+    );
   }
 
   const isPublished = saved !== undefined && !isDraftContent(saved.content);
 
   async function save(draft: boolean) {
     if (savingRef.current) return;
-    commitNestedEditRef.current();
 
     const problem = getContentProblem(contentRef.current, draft);
     if (problem) {
@@ -369,14 +347,11 @@ function PostEditor({
 
     const editedMeanwhile = contentRef.current !== sent;
     const current = setDraftFlag(contentRef.current, draft);
+    // It has other text while MDX is being edited, and catches up afterwards.
+    const isInSync = storeRef.current?.getState().source === contentRef.current;
     contentRef.current = current;
     setContent(current);
-    if (documentRef.current) {
-      documentRef.current = {
-        ...documentRef.current,
-        yaml: splitFrontmatter(current).yaml,
-      };
-    }
+    if (isInSync) storeRef.current?.replaceFrontmatter(current);
 
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -404,81 +379,68 @@ function PostEditor({
   }, []);
 
   const { yaml } = splitFrontmatter(content);
+  const bar = {
+    onModeChange: changeMode,
+    status: status.message,
+    isError: status.isError ?? false,
+    isSaving,
+    isPublished,
+    onSave: save,
+  };
 
   return (
-    <EditorBarContext.Provider
-      value={{
-        mode: view.mode,
-        onModeChange: changeMode,
-        status: status.message,
-        isError: status.isError ?? false,
-        isSaving,
-        isPublished,
-        onSave: save,
-        commitNestedEditRef,
-      }}
-    >
-      <div className="mt-8 space-y-4">
-        {restored && showRestored && (
-          <div className="flex items-center gap-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-            <span>
-              Restored unsaved changes from{" "}
-              {new Date(restored.savedAt).toLocaleString()}
-            </span>
-            <Button onPress={onDiscard} className="underline">
-              Discard
-            </Button>
-          </div>
-        )}
-
-        {richError && view.mode === "mdx" && (
-          <p
-            role="alert"
-            className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-          >
-            This post is open as MDX because the rich text editor can&apos;t
-            handle all of it. Nothing is missing. ({richError})
-          </p>
-        )}
-
-        {view.mode === "rich" && yaml !== null && (
-          <PostDetailsForm
-            key={view.key}
-            yaml={yaml}
-            defaultOpen={!initialData}
-            onChange={(next) => editDocument({ yaml: next })}
-          />
-        )}
-
-        {/* No overflow here: it would stop the toolbar from sticking. */}
-        <div className="rounded border border-stone-300 dark:border-stone-600">
-          {view.mode === "rich" && (
-            <MdxEditorField
-              key={view.key}
-              defaultValue={view.body}
-              onChange={(output) => {
-                if (!documentRef.current) return;
-                editDocument(
-                  mergeEditorOutput(documentRef.current.esm, output),
-                );
-              }}
-              onError={handleRichError}
-            />
-          )}
-          {view.mode === "mdx" && (
-            <>
-              <MdxEditorBar />
-              <textarea
-                aria-label="Post MDX"
-                value={content}
-                onChange={(e) => handleEdit(e.target.value)}
-                spellCheck={false}
-                className="block min-h-[70vh] w-full resize-y rounded-b bg-transparent p-4 font-mono text-sm outline-none [field-sizing:content]"
-              />
-            </>
-          )}
+    <div className="mt-8 space-y-4">
+      {restored && showRestored && (
+        <div className="flex items-center gap-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <span>
+            Restored unsaved changes from{" "}
+            {new Date(restored.savedAt).toLocaleString()}
+          </span>
+          <Button onPress={onDiscard} className="underline">
+            Discard
+          </Button>
         </div>
+      )}
+
+      {notice && (
+        <p
+          role="alert"
+          className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          {notice}
+        </p>
+      )}
+
+      {store && yaml !== null && (
+        <PostDetailsForm
+          yaml={yaml}
+          defaultOpen={!initialData}
+          onChange={(next) =>
+            store.replaceFrontmatter(replaceYaml(contentRef.current, next))
+          }
+        />
+      )}
+
+      {/* No overflow here: it would stop the toolbar from sticking. */}
+      <div className="rounded border border-stone-300 dark:border-stone-600">
+        {store && (
+          <CrashGuard onCrash={handleCrash}>
+            <RichEditor store={store} mode="rich" {...bar} />
+          </CrashGuard>
+        )}
+        {!store && (
+          <>
+            <MdxEditorBar mode="mdx" {...bar} />
+            <textarea
+              aria-label="Post MDX"
+              value={content}
+              onChange={(e) => handleEdit(e.target.value)}
+              spellCheck={false}
+              className="block min-h-[70vh] w-full resize-y rounded-b bg-transparent p-4 font-mono text-base outline-none [field-sizing:content] sm:text-sm"
+            />
+          </>
+        )}
       </div>
-    </EditorBarContext.Provider>
+    </div>
   );
 }

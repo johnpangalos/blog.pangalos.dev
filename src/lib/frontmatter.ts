@@ -20,6 +20,10 @@ export function splitFrontmatter(content: string): {
   return { yaml: match[1] ?? "", rest: content.slice(match[0].length) };
 }
 
+export function replaceYaml(content: string, yaml: string): string {
+  return `---\n${yaml}\n---\n${splitFrontmatter(content).rest}`;
+}
+
 /** Returns a message describing why the YAML is invalid, or null when valid. */
 export function getFrontmatterError(yaml: string): string | null {
   const doc = parseDocument(yaml);
@@ -85,12 +89,12 @@ export function isDraftContent(content: string): boolean {
 }
 
 export function setDraftFlag(content: string, draft: boolean): string {
-  const { yaml, rest } = splitFrontmatter(content);
+  const { yaml } = splitFrontmatter(content);
   if (yaml === null) return content;
 
   const line = /^draft:.*$/m;
   if (line.test(yaml)) {
-    return `---\n${yaml.replace(line, `draft: ${draft}`)}\n---\n${rest}`;
+    return replaceYaml(content, yaml.replace(line, `draft: ${draft}`));
   }
-  return `---\n${yaml}\ndraft: ${draft}\n---\n${rest}`;
+  return replaceYaml(content, `${yaml}\ndraft: ${draft}`);
 }

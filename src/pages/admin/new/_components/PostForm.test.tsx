@@ -7,7 +7,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { actions } from "astro:actions";
-import type { EditorBarState } from "./EditorBar";
 import PostForm, { type PostFormData } from "./PostForm";
 
 // Mock astro:actions
@@ -20,53 +19,30 @@ vi.mock("astro:actions", () => ({
   },
 }));
 
-// Mock MDXEditor since it requires browser APIs not available in jsdom
-vi.mock("./EditorBar", async () => {
-  const { createContext, useContext } = await import("react");
-  const EditorBarContext = createContext<EditorBarState | null>(null);
-  function Bar() {
-    const bar = useContext(EditorBarContext)!;
-    return (
-      <>
-        <span role="status">{bar.status}</span>
-        <span data-testid="published">{String(bar.isPublished)}</span>
-        <button onClick={() => bar.onSave(true)}>Save draft</button>
-        <button onClick={() => bar.onSave(false)}>Publish</button>
-      </>
-    );
+/** Change text the way a browser does: in the page first, then the event. */
+function type(block: HTMLElement, before: string, after: string) {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!node.data.includes(before)) continue;
+    node.data = node.data.replace(before, after);
+    fireEvent.input(block);
+    return;
   }
-  return { EditorBarContext, MdxEditorBar: Bar, RichEditorBar: Bar };
-});
+  throw new Error(`No "${before}" in "${block.textContent}"`);
+}
 
-vi.mock("./MdxEditorField", async () => {
-  const { RichEditorBar } = await import("./EditorBar");
-  return {
-    default: ({
-      defaultValue,
-      onChange,
-      onError,
-    }: {
-      defaultValue: string;
-      onChange: (value: string) => void;
-      onError: (message: string) => void;
-    }) => (
-      <>
-        <RichEditorBar />
-        <textarea
-          data-testid="mdx-editor"
-          defaultValue={defaultValue}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <button onClick={() => onError("unsupported")}>Break</button>
-      </>
-    ),
-  };
-});
+function getParagraph(): HTMLElement {
+  return screen.getByRole("textbox", { name: "Paragraph" });
+}
 
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   vi.stubGlobal("confirm", () => true);
+  // Nothing has a place on the page in jsdom.
+  vi.stubGlobal("scrollBy", vi.fn());
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
 });
 afterEach(cleanup);
 
@@ -91,41 +67,45 @@ function storeDraft(baseSha?: string) {
 }
 
 describe("PostForm", () => {
-  it("gives the rich editor the body without frontmatter", () => {
+  it("shows the post without its frontmatter", () => {
     render(<PostForm initialData={sampleData} />);
-    expect(screen.getByTestId("mdx-editor")).toHaveValue(
-      "## Hello\n\nSome content here.",
-    );
+    expect(
+      screen.getByRole("textbox", { name: "Heading 2" }),
+    ).toHaveTextContent("Hello");
+    expect(getParagraph()).toHaveTextContent("Some content here.");
     expect(screen.getByLabelText("Title")).toHaveValue("Test Post Title");
   });
 
-  it("knows whether the post is published", () => {
+  it("offers what fits the state of the post", () => {
     render(<PostForm initialData={sampleData} />);
-    expect(screen.getByTestId("published")).toHaveTextContent("true");
+    expect(screen.getByText("Update")).toBeVisible();
+    expect(screen.queryByText("Publish")).toBeNull();
     cleanup();
     render(<PostForm />);
-    expect(screen.getByTestId("published")).toHaveTextContent("false");
+    expect(screen.getByText("Save draft")).toBeVisible();
+    expect(screen.getByText("Publish")).toBeVisible();
   });
 
-  it("saves edits and sends the new SHA with the next save", async () => {
+  it("changes only what was edited, and sends the new SHA next time", async () => {
     vi.mocked(actions.blog.update).mockResolvedValue({
       data: { slug: "test-post", sha: "def456" },
       error: undefined,
     });
     render(<PostForm initialData={sampleData} />);
 
-    fireEvent.change(screen.getByTestId("mdx-editor"), {
-      target: { value: "Edited" },
-    });
-    fireEvent.click(screen.getByText("Publish"));
+    type(getParagraph(), "Some", "Some more");
+    fireEvent.click(screen.getByText("Update"));
     await screen.findByText("Saved. Live after the rebuild");
-    fireEvent.click(screen.getByText("Publish"));
+    fireEvent.click(screen.getByText("Update"));
     await waitFor(() => expect(actions.blog.update).toHaveBeenCalledTimes(2));
 
     const [first, second] = vi.mocked(actions.blog.update).mock.calls;
     expect(first[0]).toMatchObject({ slug: "test-post", sha: "abc123" });
-    expect(first[0].content).toContain('title: "Test Post Title"');
-    expect(first[0].content).toContain("Edited");
+    expect(first[0].content).toBe(
+      sampleData.content
+        .replace("Some", "Some more")
+        .replace('2022"\n---', '2022"\ndraft: false\n---'),
+    );
     expect(second[0]).toMatchObject({ sha: "def456" });
   });
 
@@ -142,16 +122,16 @@ describe("PostForm", () => {
         }) as never,
     );
     render(<PostForm initialData={sampleData} />);
-    const editor = screen.getByTestId("mdx-editor");
 
-    fireEvent.change(editor, { target: { value: "First" } });
-    fireEvent.click(screen.getByText("Publish"));
-    fireEvent.click(screen.getByText("Publish"));
-    fireEvent.change(editor, { target: { value: "Second" } });
+    type(getParagraph(), "Some", "First");
+    fireEvent.click(screen.getByText("Update"));
+    fireEvent.click(screen.getByText("Update"));
+    type(getParagraph(), "First", "Second");
     finish();
 
     await screen.findByText("Unsaved (kept in this browser)");
     expect(actions.blog.update).toHaveBeenCalledTimes(1);
+    expect(getParagraph()).toHaveTextContent("Second content here.");
     const stored = JSON.parse(localStorage.getItem(KEY)!);
     expect(stored.content).toContain("Second");
     expect(stored.baseSha).toBe("def456");
@@ -160,10 +140,8 @@ describe("PostForm", () => {
   it("keeps the changes when saving fails", async () => {
     vi.mocked(actions.blog.update).mockRejectedValue(new Error("offline"));
     render(<PostForm initialData={sampleData} />);
-    fireEvent.change(screen.getByTestId("mdx-editor"), {
-      target: { value: "Edited" },
-    });
-    fireEvent.click(screen.getByText("Publish"));
+    type(getParagraph(), "Some", "Edited");
+    fireEvent.click(screen.getByText("Update"));
 
     await screen.findByText("Not saved: offline");
     fireEvent(window, new Event("pagehide"));
@@ -189,18 +167,103 @@ describe("PostForm", () => {
     expect(actions.blog.create).not.toHaveBeenCalled();
   });
 
-  it("shows the full MDX when the rich editor fails", () => {
+  it("does not save invalid MDX, but can turn it into text", () => {
     render(<PostForm initialData={sampleData} />);
-    fireEvent.click(screen.getByText("Break"));
-    expect(screen.getByLabelText("Post MDX")).toHaveValue(sampleData.content);
+    type(getParagraph(), "Some", "a {b");
+    const raw = screen.getByRole("textbox", { name: "MDX source" });
+    expect(raw).toHaveTextContent("a {b content here.");
+    fireEvent.click(screen.getByText("Update"));
+    expect(screen.getByRole("status")).toHaveTextContent("MDX is invalid");
+    expect(actions.blog.update).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Use as plain text"));
+    // CSS hides the backslash until the cursor is there.
+    expect(getParagraph()).toHaveTextContent("a \\{b content here.");
+    fireEvent.click(screen.getByText("Update"));
+    expect(actions.blog.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a post with invalid MDX as text, and rich once fixed", () => {
+    const content = sampleData.content.replace("Some", "<b>Some");
+    render(<PostForm initialData={{ ...sampleData, content }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("closing tag");
+    const textarea = screen.getByLabelText("Post MDX");
+    expect(textarea).toHaveValue(content);
+
+    fireEvent.click(screen.getByText("Rich text"));
+    expect(screen.getByLabelText("Post MDX")).toBe(textarea);
+
+    fireEvent.change(textarea, { target: { value: sampleData.content } });
+    fireEvent.click(screen.getByText("Rich text"));
+    expect(getParagraph()).toHaveTextContent("Some content here.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("falls back to MDX with every change when the editor crashes", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<PostForm initialData={sampleData} />);
+    type(getParagraph(), "Some", "Edited");
+    Range.prototype.getBoundingClientRect = () => {
+      throw new Error("boom");
+    };
+    type(getParagraph(), "Edited", "Edited twice");
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
+    expect(screen.getByLabelText("Post MDX")).toHaveValue(
+      sampleData.content.replace("Some", "Edited twice"),
+    );
+  });
+
+  it("can undo what was changed as MDX", () => {
+    render(<PostForm initialData={sampleData} />);
+    fireEvent.click(screen.getByText("MDX"));
+    const textarea = screen.getByLabelText("Post MDX");
+    expect(textarea).toHaveValue(sampleData.content);
+    const value = sampleData.content.replace("Some", "Other");
+    fireEvent.change(textarea, { target: { value } });
+    fireEvent.click(screen.getByText("Rich text"));
+    expect(getParagraph()).toHaveTextContent("Other content here.");
+    fireEvent.click(screen.getByLabelText("Undo"));
+    expect(getParagraph()).toHaveTextContent("Some content here.");
+  });
+
+  it("keeps changed details when undoing text", () => {
+    render(<PostForm initialData={sampleData} />);
+    type(getParagraph(), "Some", "Other");
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "New title" },
+    });
+    fireEvent.click(screen.getByLabelText("Undo"));
+    expect(getParagraph()).toHaveTextContent("Some content here.");
+    expect(screen.getByLabelText("Title")).toHaveValue("New title");
+  });
+
+  it("edits a component in a popover", () => {
+    const content = sampleData.content.replace(
+      "Some",
+      '<Tooltip main="Tip" hover={rant} />',
+    );
+    render(<PostForm initialData={{ ...sampleData, content }} />);
+    fireEvent.click(screen.getByText("Tip"));
+    const text = screen.getByLabelText("Text");
+    fireEvent.change(text, { target: { value: "" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(screen.getByRole("alert")).toHaveTextContent("can't be empty");
+
+    fireEvent.change(text, { target: { value: "New tip" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("Update"));
+    expect(vi.mocked(actions.blog.update).mock.calls[0][0].content).toContain(
+      '<Tooltip main="New tip" hover={rant} /> content here.',
+    );
   });
 
   it("restores a local draft of the current version", () => {
     storeDraft("abc123");
     render(<PostForm initialData={sampleData} />);
-    expect(screen.getByTestId("mdx-editor")).toHaveValue(
-      "## Hello\n\nLocal content here.",
-    );
+    expect(getParagraph()).toHaveTextContent("Local content here.");
+    fireEvent.click(screen.getByText("Discard"));
+    expect(getParagraph()).toHaveTextContent("Some content here.");
   });
 
   it.each(["older", undefined])(
@@ -208,12 +271,10 @@ describe("PostForm", () => {
     (baseSha) => {
       storeDraft(baseSha);
       render(<PostForm initialData={sampleData} />);
-      expect(screen.queryByTestId("mdx-editor")).toBeNull();
+      expect(screen.queryByRole("toolbar")).toBeNull();
 
       fireEvent.click(screen.getByText("Discard them, open current version"));
-      expect(screen.getByTestId("mdx-editor")).toHaveValue(
-        "## Hello\n\nSome content here.",
-      );
+      expect(getParagraph()).toHaveTextContent("Some content here.");
       expect(localStorage.getItem(KEY)).toBeNull();
     },
   );

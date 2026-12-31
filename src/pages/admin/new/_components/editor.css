@@ -4,7 +4,7 @@
 }
 
 .mdx-text {
-  @apply relative min-h-[1em] whitespace-pre-wrap break-words outline-none;
+  @apply relative min-h-[1em] whitespace-pre-wrap break-words;
 }
 
 .mdx-block {
@@ -22,6 +22,11 @@
 
 .mdx-block[data-selected] {
   @apply rounded bg-fuchsia-100 ring-4 ring-fuchsia-100 dark:bg-fuchsia-950 dark:ring-fuchsia-950;
+}
+
+/* Whole blocks are selected, whatever part of their text is. */
+[data-range] *::selection {
+  background: transparent;
 }
 
 /* Lists are tighter than paragraphs. */
@@ -61,8 +66,8 @@
   @apply font-mono text-[0.75em] font-normal not-italic text-stone-400 dark:text-stone-500;
 }
 
-.mdx-text:not(:focus) .mdx-marker,
-.mdx-text:not(:focus) .mdx-tag {
+.mdx-text:not([data-active]) .mdx-marker,
+.mdx-text:not([data-active]) .mdx-tag {
   display: none;
 }
 

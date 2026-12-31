@@ -112,7 +112,16 @@ function readNode(node: Node): string {
 }
 
 function readElement(element: HTMLElement): string {
-  return [...element.childNodes].map(readNode).join("");
+  const nodes = [...element.childNodes];
+  const last = nodes.at(-1);
+  // Browsers put one in an element that they emptied. After a line break of
+  // our own there is always a filler.
+  const isPlaceholder =
+    last instanceof HTMLElement &&
+    last.nodeName === "BR" &&
+    last.dataset.filler === undefined;
+  if (isPlaceholder) nodes.pop();
+  return nodes.map(readNode).join("");
 }
 
 /** Count the characters before a point in the page. */
@@ -229,15 +238,25 @@ export function getCursorBox(element: HTMLElement): DOMRect | null {
   return box;
 }
 
+/** Focus the editable element around a block. The whole post is a single one,
+ * because iOS drops what is typed while the focus moves between two. */
+function focusHost(element: HTMLElement): boolean {
+  const host = element.closest<HTMLElement>("[contenteditable=plaintext-only]");
+  if (!host || document.activeElement === host) return false;
+  host.focus({ preventScroll: true });
+  return true;
+}
+
 /** Put the cursor on screen at a source position, unless it is there. */
 export function writeSelection(
   element: HTMLElement,
   selection: { anchor: number; head: number },
 ) {
+  const hadFocus = !focusHost(element);
   const current = readSelection(element);
   const onScreen = document.getSelection();
-  if (document.activeElement !== element) element.focus();
-  else if (
+  if (
+    hadFocus &&
     onScreen &&
     !isStale(onScreen) &&
     current?.anchor === selection.anchor &&
@@ -258,6 +277,87 @@ export function writeSelection(
     head.node,
     head.offset,
   );
+}
+
+/** The block at a point in the page, or else the one next to it. */
+function findBlockElement(node: Node, offset: number): HTMLElement | null {
+  let element = node.parentElement;
+  if (node instanceof HTMLElement) element = node;
+  const around = element?.closest<HTMLElement>("[data-block]");
+  if (around) return around;
+  const after = node.childNodes[offset];
+  if (after instanceof HTMLElement) {
+    if (after.matches("[data-block]")) return after;
+    const first = after.querySelector<HTMLElement>("[data-block]");
+    if (first) return first;
+  }
+  const before = node.childNodes[offset - 1];
+  if (before instanceof HTMLElement) {
+    if (before.matches("[data-block]")) return before;
+    const last = [...before.querySelectorAll<HTMLElement>("[data-block]")];
+    if (last.length > 0) return last.at(-1)!;
+  }
+  const frame = element?.closest(".mdx-block");
+  return frame?.querySelector<HTMLElement>("[data-block]") ?? null;
+}
+
+/** The blocks that the selection on screen starts and ends in. */
+export function readEnds(
+  root: HTMLElement,
+): { anchor: HTMLElement; head: HTMLElement } | null {
+  const selection = document.getSelection();
+  if (!selection) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (!root.contains(anchorNode) || !root.contains(focusNode)) return null;
+  const anchor = findBlockElement(anchorNode!, anchorOffset);
+  const head = findBlockElement(focusNode!, focusOffset);
+  if (!anchor || !head) return null;
+  return { anchor, head };
+}
+
+type Ends = [Node | null, number, Node | null, number];
+
+function getEnds(): Ends {
+  const { anchorNode, anchorOffset, focusNode, focusOffset } =
+    document.getSelection()!;
+  return [anchorNode, anchorOffset, focusNode, focusOffset];
+}
+
+let written: Ends | null = null;
+
+/** Whether the selection on screen is still what `selectElements` made it. */
+export function isWritten(): boolean {
+  const ends = getEnds();
+  return written !== null && written.every((end, i) => end === ends[i]);
+}
+
+/** Select everything from one block to another. */
+export function selectElements(
+  anchor: HTMLElement,
+  head: HTMLElement,
+  isBackward: boolean,
+) {
+  focusHost(anchor);
+  const getEdge = (element: HTMLElement, isEnd: boolean): [Node, number] => {
+    let node: Node = element;
+    let offset = 0;
+    let length = element.childNodes.length;
+    if (element.nodeName === "BUTTON") {
+      node = element.parentNode!;
+      offset = [...node.childNodes].indexOf(element);
+      length = 1;
+    }
+    if (isEnd) offset += length;
+    return [node, offset];
+  };
+  document
+    .getSelection()
+    ?.setBaseAndExtent(
+      ...getEdge(anchor, isBackward),
+      ...getEdge(head, !isBackward),
+    );
+  // As the browser reports it, which can differ from what was asked.
+  written = getEnds();
 }
 
 /** What the browser changed in an element, as a source edit. */

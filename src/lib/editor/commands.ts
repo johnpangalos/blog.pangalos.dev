@@ -311,6 +311,13 @@ export function replaceBlocks(doc: Doc, selected: Block[], text = ""): Edit {
   return insertBlock(current, above, text, text.length);
 }
 
+/** Put an empty line in the place of blocks, for text that is yet to come. */
+export function clearBlocks(doc: Doc, selected: Block[]): Edit {
+  const { source, selection } = replaceBlocks(doc, selected, "x");
+  const at = selection.head - 1;
+  return edit(replace(source, at, at + 1, ""), at);
+}
+
 /** The nearest place for a cursor at or before a position. */
 export function findText(source: string, position: number): number {
   const blocks = getBlocks(source);

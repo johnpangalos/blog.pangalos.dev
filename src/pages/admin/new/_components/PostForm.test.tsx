@@ -33,7 +33,7 @@ function type(block: HTMLElement, before: string, after: string) {
 }
 
 function getParagraph(): HTMLElement {
-  return screen.getByRole("textbox", { name: "Paragraph" });
+  return document.querySelector<HTMLElement>(".mdx-text[data-kind=paragraph]")!;
 }
 
 beforeEach(() => {
@@ -69,9 +69,9 @@ function storeDraft(baseSha?: string) {
 describe("PostForm", () => {
   it("shows the post without its frontmatter", () => {
     render(<PostForm initialData={sampleData} />);
-    expect(
-      screen.getByRole("textbox", { name: "Heading 2" }),
-    ).toHaveTextContent("Hello");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Hello",
+    );
     expect(getParagraph()).toHaveTextContent("Some content here.");
     expect(screen.getByLabelText("Title")).toHaveValue("Test Post Title");
   });
@@ -170,7 +170,7 @@ describe("PostForm", () => {
   it("does not save invalid MDX, but can turn it into text", () => {
     render(<PostForm initialData={sampleData} />);
     type(getParagraph(), "Some", "a {b");
-    const raw = screen.getByRole("textbox", { name: "MDX source" });
+    const raw = screen.getByRole("group", { name: "MDX source" });
     expect(raw).toHaveTextContent("a {b content here.");
     fireEvent.click(screen.getByText("Update"));
     expect(screen.getByRole("status")).toHaveTextContent("MDX is invalid");

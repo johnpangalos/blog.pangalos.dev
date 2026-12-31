@@ -41,6 +41,29 @@ export interface ActionsProps {
 
 const BAR =
   "sticky top-0 z-10 flex flex-col gap-1 rounded-t border-b border-stone-300 bg-stone-100 p-1.5 font-sans dark:border-stone-600 dark:bg-stone-800";
+
+/**
+ * With the keyboard of a phone open, the screen shows a part of the area that
+ * `sticky` goes by. Without this, Safari leaves the bar above that part.
+ */
+function pinToScreen(bar: HTMLElement | null) {
+  const view = window.visualViewport;
+  if (!bar || !view) return;
+  function update() {
+    let top = 0;
+    // Zoomed in, the bar would only be in the way.
+    if (view!.scale <= 1) top = view!.offsetTop;
+    bar!.style.top = `${top}px`;
+  }
+  update();
+  view.addEventListener("scroll", update);
+  view.addEventListener("resize", update);
+  return () => {
+    view.removeEventListener("scroll", update);
+    view.removeEventListener("resize", update);
+  };
+}
+
 const ROW = "flex flex-wrap items-center gap-1.5 sm:flex-nowrap";
 const PRIMARY =
   "h-8 whitespace-nowrap rounded bg-fuchsia-700 px-3 text-sm font-bold text-white hover:bg-fuchsia-800 disabled:opacity-50 dark:bg-fuchsia-600 dark:hover:bg-fuchsia-700";
@@ -293,7 +316,7 @@ export function RichEditorBar({
   }
 
   return (
-    <div role="toolbar" aria-label="Editor" className={BAR}>
+    <div ref={pinToScreen} role="toolbar" aria-label="Editor" className={BAR}>
       <div className={ROW}>
         <div className="flex">
           <ToolButton label="Undo" isDisabled={!canUndo} onClick={store.undo}>
@@ -372,7 +395,7 @@ export function RichEditorBar({
 
 export function MdxEditorBar(props: ActionsProps) {
   return (
-    <div className={BAR}>
+    <div ref={pinToScreen} className={BAR}>
       <div className={ROW}>
         <StatusAndActions {...props} />
       </div>

@@ -389,7 +389,7 @@ function PostEditor({
   };
 
   return (
-    <div className="mt-8 space-y-4">
+    <div className="mt-8 space-y-4 dark:[color-scheme:dark]">
       {restored && showRestored && (
         <div className="flex items-center gap-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
           <span>

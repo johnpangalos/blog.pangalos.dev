@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type RefObject,
 } from "react";
@@ -27,7 +28,6 @@ import {
   type Edit,
 } from "../../../../lib/editor/commands";
 import {
-  getCursorBox,
   readChange,
   readSelection,
   syncElement,
@@ -37,6 +37,14 @@ import { startOf, type MdxNode } from "../../../../lib/editor/mdx";
 import type { EditorStore } from "../../../../lib/editor/store";
 import { renderAtom } from "./atoms";
 import { Card, getCardLabel } from "./Card";
+import {
+  findBlock,
+  followSelection,
+  getElement,
+  isOnEdge,
+  revealCursor,
+  setActive,
+} from "./cursor";
 import "./editor.css";
 import type { PopoverRequest } from "./FieldsPopover";
 import { requestEdit } from "./popovers";
@@ -50,10 +58,6 @@ export function isShortcut(e: KeyboardEvent, key: string): boolean {
   let modifier = e.ctrlKey;
   if (IS_MAC) modifier = e.metaKey;
   return modifier && !e.altKey && e.key.toLowerCase() === key;
-}
-
-function getElement(root: HTMLElement, block: Block): HTMLElement | null {
-  return root.querySelector(`[data-block="${block.id}"]`);
 }
 
 /** Everything about a block that its element depends on. */
@@ -76,13 +80,11 @@ function getSignature(block: Block, source: string): string {
 const EditableText = memo(
   function EditableText({
     block,
-    label,
     placeholder,
     isComposing,
   }: {
     block: Block;
     signature: string;
-    label: string;
     placeholder?: string;
     isComposing: RefObject<boolean>;
   }) {
@@ -90,7 +92,8 @@ const EditableText = memo(
     useLayoutEffect(() => {
       const element = ref.current!;
       // Redrawing would cancel the word that a phone keyboard is working on.
-      if (isComposing.current && element === document.activeElement) return;
+      const cursor = document.getSelection()?.focusNode ?? null;
+      if (isComposing.current && element.contains(cursor)) return;
       syncElement(element, block, renderAtom);
     });
     return (
@@ -98,31 +101,29 @@ const EditableText = memo(
         ref={ref}
         className="mdx-text"
         data-block={block.id}
+        data-kind={block.kind}
         data-placeholder={placeholder}
-        role="textbox"
-        aria-label={label}
-        aria-multiline="true"
-        contentEditable="plaintext-only"
-        suppressContentEditableWarning
+        {...getRole(block)}
         spellCheck={block.kind !== "code"}
       />
     );
   },
   (a, b) =>
     a.signature === b.signature &&
-    a.label === b.label &&
     a.placeholder === b.placeholder &&
     a.block.id === b.block.id,
 );
 
-function getLabel(block: Block): string {
-  if (block.kind === "heading") return `Heading ${block.level}`;
-  if (block.kind === "code") return "Code";
-  if (block.kind === "cell") return "Table cell";
-  if (block.kind === "raw") return "MDX source";
-  if (block.item) return "List item";
-  if (block.isQuote) return "Quote";
-  return "Paragraph";
+/** What a screen reader should know that the text doesn't say. */
+function getRole(block: Block): React.AriaAttributes & { role?: string } {
+  if (block.kind === "heading") {
+    return { role: "heading", "aria-level": block.level };
+  }
+  if (block.kind === "code") return { role: "group", "aria-label": "Code" };
+  if (block.kind === "raw") {
+    return { role: "group", "aria-label": "MDX source" };
+  }
+  return {};
 }
 
 function getBullet(block: Block): string | null {
@@ -156,7 +157,10 @@ function CodeHeader({ block, store }: { block: Block; store: EditorStore }) {
   }
 
   return (
-    <div className="flex items-center justify-between px-4 pt-2 font-sans text-xs text-stone-400">
+    <div
+      contentEditable={false}
+      className="flex items-center justify-between px-4 pt-2 font-sans text-xs text-stone-400"
+    >
       <input
         key={language}
         aria-label="Language"
@@ -216,7 +220,10 @@ function TableView({
           ))}
         </tbody>
       </table>
-      <div className="mt-1 flex gap-4 font-sans text-xs text-stone-500 dark:text-stone-400">
+      <div
+        contentEditable={false}
+        className="mt-1 flex gap-4 font-sans text-xs text-stone-500 dark:text-stone-400"
+      >
         {buttons.map(([label, command]) => (
           <button
             key={label}
@@ -232,36 +239,6 @@ function TableView({
   );
 }
 
-/** Whether the cursor is on the first or last line of its element. */
-function isOnEdge(element: HTMLElement, side: "top" | "bottom"): boolean {
-  const box = getCursorBox(element);
-  if (!box) return true;
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  const text = range.getBoundingClientRect();
-  if (side === "top") return box.top - text.top < box.height * 0.7;
-  return text.bottom - box.bottom < box.height * 0.7;
-}
-
-const VIEW_MARGIN = 16;
-
-/** Keep the cursor clear of the toolbar, and of the keyboard of a phone. */
-function revealCursor(element: HTMLElement) {
-  const box = getCursorBox(element) ?? element.getBoundingClientRect();
-  const bar = element
-    .closest("[data-editor]")
-    ?.querySelector("[role=toolbar]")
-    ?.getBoundingClientRect();
-  const top = Math.max(0, bar?.bottom ?? 0) + VIEW_MARGIN;
-  const view = window.visualViewport;
-  let bottom = window.innerHeight - VIEW_MARGIN;
-  if (view) bottom = view.offsetTop + view.height - VIEW_MARGIN;
-  if (box.top < top) window.scrollBy(0, box.top - top);
-  else if (box.bottom > bottom) {
-    window.scrollBy(0, Math.min(box.bottom - bottom, box.top - top));
-  }
-}
-
 export default function MdxEditor({
   store,
   openPopover,
@@ -275,7 +252,9 @@ export default function MdxEditor({
     store.getState,
   );
   const rootRef = useRef<HTMLDivElement>(null);
-  useBlockSelection(rootRef, store);
+  // Goes up to draw everything anew.
+  const [generation, setGeneration] = useState(0);
+  useBlockSelection(rootRef, store, generation);
   const selected = new Set(store.getSelectedBlocks());
   const isComposing = useRef(false);
   const handled = useRef(cursorRequest);
@@ -294,6 +273,7 @@ export default function MdxEditor({
       revealCursor(element);
       return;
     }
+    setActive(rootRef.current!, element);
     // Also when the block is the same: the browser may have changed the page.
     syncElement(element, block, renderAtom);
     const { textFrom, textTo } = block;
@@ -314,20 +294,7 @@ export default function MdxEditor({
   useEffect(() => {
     const root = rootRef.current!;
 
-    function find(target: EventTarget | null): {
-      element: HTMLElement;
-      block: Block;
-    } | null {
-      if (!(target instanceof Node)) return null;
-      let start: Element | null = target.parentElement;
-      if (target instanceof Element) start = target;
-      const element = start?.closest<HTMLElement>("[data-block]");
-      if (!element || !root.contains(element)) return null;
-      const id = Number(element.dataset.block);
-      const block = store.getState().blocks.find((b) => b.id === id);
-      if (!block) return null;
-      return { element, block };
-    }
+    const find = (target: EventTarget | null) => findBlock(root, store, target);
 
     /** The selection in a block, as positions in the source. */
     function getRange(element: HTMLElement, block: Block) {
@@ -380,22 +347,26 @@ export default function MdxEditor({
     }
 
     function handleBeforeInput(e: InputEvent) {
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.inputType.startsWith("history")) {
+        e.preventDefault();
+        if (e.inputType === "historyUndo") store.undo();
+        else store.redo();
+        return;
+      }
       const found = find(e.target);
       if (!found) return;
       const { block, element } = found;
       const doc = store.getState();
+      if (!hasText(block) || !readSelection(element)) {
+        // Next to a block, where nothing can be typed.
+        e.preventDefault();
+        return;
+      }
       const { from, to, anchor, head } = getRange(element, block);
       let edit: Edit | null = null;
 
       switch (e.inputType) {
-        case "historyUndo":
-          e.preventDefault();
-          store.undo();
-          return;
-        case "historyRedo":
-          e.preventDefault();
-          store.redo();
-          return;
         case "formatBold":
         case "formatItalic": {
           e.preventDefault();
@@ -429,11 +400,23 @@ export default function MdxEditor({
       if (edit || isAtEdge) e.preventDefault();
     }
 
+    /** Whether the browser left all of the blocks in place. */
+    function isIntact(): boolean {
+      const { blocks } = store.getState();
+      return blocks.every((block) => getElement(root, block));
+    }
+
     function handleInput(e: Event) {
+      if (e.target instanceof HTMLInputElement) return;
       const found = find(e.target);
-      if (!found) return;
-      const { block, element } = found;
       const doc = store.getState();
+      if (!found || !isIntact()) {
+        // Nothing here can do this, but a browser extension might.
+        setGeneration((prev) => prev + 1);
+        if (doc.selection) store.requestCursor(doc.selection);
+        return;
+      }
+      const { block, element } = found;
       const change = readChange(element, diffText);
       if (change) {
         const from = block.textFrom + change.from;
@@ -517,32 +500,10 @@ export default function MdxEditor({
       }
     }
 
-    /** Shift and an arrow at the edge of a block: select whole blocks. */
-    function extendToBlock(
-      e: KeyboardEvent,
-      element: HTMLElement,
-      block: Block,
-    ) {
-      let step = 0;
-      if (e.key === "ArrowUp" && isOnEdge(element, "top")) step = -1;
-      if (e.key === "ArrowDown" && isOnEdge(element, "bottom")) step = 1;
-      const { blocks } = store.getState();
-      const next = blocks[blocks.indexOf(block) + step];
-      if (step === 0 || !next || next.kind === "setup") return;
-      e.preventDefault();
-      store.selectBlocks(block.id, next.id);
-      document.getSelection()?.removeAllRanges();
-      root.focus({ preventScroll: true });
-    }
-
     function handleArrow(e: KeyboardEvent, element: HTMLElement, block: Block) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const { blocks } = store.getState();
       const { from, to } = getRange(element, block);
-      if (e.shiftKey) {
-        extendToBlock(e, element, block);
-        return;
-      }
       const isText = hasText(block);
       const isBack = e.key === "ArrowUp" || e.key === "ArrowLeft";
       let isLeaving = !isText;
@@ -659,6 +620,8 @@ export default function MdxEditor({
     }
 
     function handleClick(e: MouseEvent) {
+      // Not on a block, or the end of dragging from one to another.
+      if (e.target === root) return;
       const found = find(e.target);
       if (!found) return;
       const { block, element } = found;
@@ -678,17 +641,27 @@ export default function MdxEditor({
     }
 
     function handleSelectionChange() {
-      if (isComposing.current) return;
-      const found = find(document.activeElement);
-      if (!found) return;
-      const { block, element } = found;
-      if (!hasText(block)) {
-        store.select(caretAt(block.from));
-        return;
-      }
-      if (!readSelection(element)) return;
-      const { anchor, head } = getRange(element, block);
-      store.select({ anchor, head });
+      if (!isComposing.current) followSelection(root, store);
+    }
+
+    // Later, because the cursor isn't in place yet when it is moved from here.
+    function handleFocusIn() {
+      queueMicrotask(handleSelectionChange);
+    }
+
+    // The keyboard of a phone opened, and the page moved to make room.
+    function handleViewResize() {
+      const active = root.querySelector<HTMLElement>("[data-active]");
+      if (active) revealCursor(active);
+    }
+
+    function handleFocusOut() {
+      setActive(root, null);
+    }
+
+    // Moving text by dragging it would bypass the source.
+    function handleDragStart(e: DragEvent) {
+      e.preventDefault();
     }
 
     document.addEventListener("keydown", trackShift);
@@ -702,8 +675,11 @@ export default function MdxEditor({
     root.addEventListener("cut", handleCopy);
     root.addEventListener("keydown", handleKeyDown);
     root.addEventListener("click", handleClick);
-    root.addEventListener("focusin", handleSelectionChange);
+    root.addEventListener("focusin", handleFocusIn);
+    root.addEventListener("focusout", handleFocusOut);
+    root.addEventListener("dragstart", handleDragStart);
     document.addEventListener("selectionchange", handleSelectionChange);
+    window.visualViewport?.addEventListener("resize", handleViewResize);
     return () => {
       document.removeEventListener("keydown", trackShift);
       document.removeEventListener("keyup", trackShift);
@@ -716,10 +692,13 @@ export default function MdxEditor({
       root.removeEventListener("cut", handleCopy);
       root.removeEventListener("keydown", handleKeyDown);
       root.removeEventListener("click", handleClick);
-      root.removeEventListener("focusin", handleSelectionChange);
+      root.removeEventListener("focusin", handleFocusIn);
+      root.removeEventListener("focusout", handleFocusOut);
+      root.removeEventListener("dragstart", handleDragStart);
       document.removeEventListener("selectionchange", handleSelectionChange);
+      window.visualViewport?.removeEventListener("resize", handleViewResize);
     };
-  }, [store]);
+  }, [store, generation]);
 
   const isBlankPost = blocks.length === 1 && isEmpty(source, blocks[0]);
 
@@ -731,7 +710,6 @@ export default function MdxEditor({
         key={block.id}
         block={block}
         signature={getSignature(block, source)}
-        label={getLabel(block)}
         placeholder={placeholder}
         isComposing={isComposing}
       />
@@ -746,6 +724,7 @@ export default function MdxEditor({
         <div
           key={id}
           className="mdx-block"
+          contentEditable={false}
           data-kind={kind}
           data-selected={isSelected}
         >
@@ -778,6 +757,7 @@ export default function MdxEditor({
           {block.error && (
             <div
               role="alert"
+              contentEditable={false}
               className="mt-1 font-sans text-sm text-red-700 dark:text-red-400"
             >
               {block.error}{" "}
@@ -813,6 +793,7 @@ export default function MdxEditor({
         {bullet && (
           <span
             aria-hidden="true"
+            contentEditable={false}
             className="absolute -ml-[1.5em] select-none text-slate-500"
           >
             {bullet}
@@ -846,7 +827,18 @@ export default function MdxEditor({
 
   return (
     <div className="mdx-editor p-4">
-      <div ref={rootRef} tabIndex={-1} className="outline-none">
+      <div
+        key={generation}
+        ref={rootRef}
+        role="textbox"
+        aria-label="Post"
+        aria-multiline="true"
+        contentEditable="plaintext-only"
+        suppressContentEditableWarning
+        tabIndex={0}
+        className="outline-none"
+        data-range={selected.size > 0 || undefined}
+      >
         {elements}
       </div>
       {/* Clicking below the post continues it. */}

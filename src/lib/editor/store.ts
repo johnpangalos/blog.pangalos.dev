@@ -147,6 +147,8 @@ export class EditorStore {
   }
 
   selectBlocks(anchor: number, head: number) {
+    const { range } = this.state;
+    if (range?.anchor === anchor && range.head === head) return;
     this.update({ range: { anchor, head } });
   }
 

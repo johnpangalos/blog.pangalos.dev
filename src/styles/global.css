@@ -12,7 +12,9 @@ html {
 }
 
 body {
-  @apply overflow-x-hidden font-serif;
+  @apply font-serif;
+  /* Not `hidden`: that makes body a scroll container and breaks sticky. */
+  overflow-x: clip;
 }
 
 pre {

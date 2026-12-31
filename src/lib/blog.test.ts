@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { extractTitle, setDraftFlag } from "./blog";
+import { extractTitle } from "./blog";
+import { setDraftFlag } from "./frontmatter";
 
 const DOUBLE_QUOTED = `---
 author: "John Pangalos"

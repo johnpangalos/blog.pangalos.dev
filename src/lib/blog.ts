@@ -1,6 +1,14 @@
 import { env } from "cloudflare:workers";
 import { Octokit } from "@octokit/rest";
 import { createAppAuth } from "@octokit/auth-app";
+import { decodeBase64, encodeBase64 } from "./base64";
+import {
+  getFrontmatterError,
+  isDraftContent,
+  readDetails,
+  setDraftFlag,
+  splitFrontmatter,
+} from "./frontmatter";
 
 export interface RawPost {
   slug: string;
@@ -113,21 +121,9 @@ function addAstroDirectives(content: string): string {
 }
 
 export function extractTitle(content: string): string {
-  const dq = content.match(/title:\s*"(.+?)"/);
-  if (dq) return dq[1];
-  const sq = content.match(/title:\s*'(.+?)'/);
-  if (sq) return sq[1];
-  const uq = content.match(/title:\s*(.+)/);
-  if (uq) return uq[1].trim();
-  return "";
-}
-
-export function setDraftFlag(content: string, draft: boolean): string {
-  const regex = /^(---\s*\n[\s\S]*?)draft:\s*(true|false)\s*$/m;
-  if (regex.test(content)) {
-    return content.replace(regex, `$1draft: ${draft}`);
-  }
-  return content.replace(/^(---\s*\n)/m, `$1draft: ${draft}\n`);
+  const { yaml } = splitFrontmatter(content);
+  if (yaml === null || getFrontmatterError(yaml)) return "";
+  return readDetails(yaml).title.trim();
 }
 
 function prepareContent(content: string, draft: boolean): string {
@@ -135,28 +131,31 @@ function prepareContent(content: string, draft: boolean): string {
   return addAstroDirectives(withDraft);
 }
 
+/** The new blob SHA, which the next update of the same post must send. */
+function getCommittedSha(sha: string | undefined): string {
+  if (!sha) throw new Error("GitHub did not return a SHA for the saved post");
+  return sha;
+}
+
 export async function createPost(
   slug: string,
   content: string,
   draft: boolean,
-): Promise<void> {
+): Promise<string> {
   const octokit = getOctokit();
   const filePath = `${CONTENT_PATH}/${slug}.mdx`;
   const fileContent = prepareContent(content, draft);
   const title = extractTitle(content);
-  const encodedContent = btoa(
-    new TextEncoder()
-      .encode(fileContent)
-      .reduce((acc, byte) => acc + String.fromCharCode(byte), ""),
-  );
+  const encodedContent = encodeBase64(fileContent);
 
-  await octokit.repos.createOrUpdateFileContents({
+  const { data } = await octokit.repos.createOrUpdateFileContents({
     owner: GITHUB_REPO_OWNER,
     repo: GITHUB_REPO_NAME,
     path: filePath,
     message: `Add blog post: ${title}`,
     content: encodedContent,
   });
+  return getCommittedSha(data.content?.sha);
 }
 
 export async function listPosts(): Promise<
@@ -191,11 +190,7 @@ export async function listPosts(): Promise<
             "content" in fileData &&
             fileData.content
           ) {
-            const content = atob(fileData.content.replace(/\n/g, ""));
-            const match = content.match(/^---\s*\n([\s\S]*?)\n---/);
-            if (match) {
-              draft = /^draft:\s*true\s*$/m.test(match[1]);
-            }
+            draft = isDraftContent(decodeBase64(fileData.content));
           }
         } catch {
           // If we can't read the file, assume not a draft
@@ -258,17 +253,8 @@ export async function publishPost(slug: string): Promise<void> {
     throw new Error(`Post not found: ${slug}`);
   }
 
-  const content = atob(data.content.replace(/\n/g, ""));
-  const updatedContent = content.replace(
-    /^(---\s*\n[\s\S]*?)draft:\s*true\s*\n([\s\S]*?---)/m,
-    "$1draft: false\n$2",
-  );
-
-  const encodedContent = btoa(
-    new TextEncoder()
-      .encode(updatedContent)
-      .reduce((acc, byte) => acc + String.fromCharCode(byte), ""),
-  );
+  const updatedContent = setDraftFlag(decodeBase64(data.content), false);
+  const encodedContent = encodeBase64(updatedContent);
 
   await octokit.repos.createOrUpdateFileContents({
     owner: GITHUB_REPO_OWNER,
@@ -295,13 +281,7 @@ export async function getPost(slug: string): Promise<RawPost | null> {
       return null;
     }
 
-    const content = new TextDecoder().decode(
-      Uint8Array.from(atob(data.content.replace(/\n/g, "")), (c) =>
-        c.charCodeAt(0),
-      ),
-    );
-
-    return { slug, sha: data.sha, content };
+    return { slug, sha: data.sha, content: decodeBase64(data.content) };
   } catch {
     return null;
   }
@@ -312,18 +292,14 @@ export async function updatePost(
   content: string,
   draft: boolean,
   sha: string,
-): Promise<void> {
+): Promise<string> {
   const octokit = getOctokit();
   const filePath = `${CONTENT_PATH}/${slug}.mdx`;
   const fileContent = prepareContent(content, draft);
   const title = extractTitle(content);
-  const encodedContent = btoa(
-    new TextEncoder()
-      .encode(fileContent)
-      .reduce((acc, byte) => acc + String.fromCharCode(byte), ""),
-  );
+  const encodedContent = encodeBase64(fileContent);
 
-  await octokit.repos.createOrUpdateFileContents({
+  const { data } = await octokit.repos.createOrUpdateFileContents({
     owner: GITHUB_REPO_OWNER,
     repo: GITHUB_REPO_NAME,
     path: filePath,
@@ -331,6 +307,7 @@ export async function updatePost(
     content: encodedContent,
     sha,
   });
+  return getCommittedSha(data.content?.sha);
 }
 
 export async function postExists(slug: string): Promise<boolean> {
